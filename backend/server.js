@@ -29,15 +29,29 @@ const defaultState = {
     minWithdrawal: 100,
     upiId: 'merchant@upi',
     qrImageUrl: '',
+    mysteryBoxAmount: 50,
+    mysteryBoxPlanId: 'plan_weekly',
+    couponCode: 'STAR50',
+    couponTitle: '50% Special Bonus Coupon',
+    couponDescription: 'Admin ke dwara diya gaya special offer coupon!',
     wheelSegments: [
-      { id: 1, label: '₹1', type: 'cash', value: 1, icon: 'coin_1', weight: 30, color: '#EF5350' },
-      { id: 2, label: '₹5', type: 'cash', value: 5, icon: 'coin_5', weight: 25, color: '#26A69A' },
-      { id: 3, label: '₹10', type: 'cash', value: 10, icon: 'coin_10', weight: 20, color: '#42A5F5' },
-      { id: 4, label: '₹50', type: 'cash', value: 50, icon: 'coin_50', weight: 12, color: '#66BB6A' },
-      { id: 5, label: '₹100', type: 'cash', value: 100, icon: 'coin_100', weight: 8, color: '#FFA726' },
-      { id: 6, label: 'Mobile', type: 'item', value: 0, icon: 'mobile', weight: 3, color: '#AB47BC' },
-      { id: 7, label: 'Bike', type: 'item', value: 0, icon: 'bike', weight: 1.5, color: '#5C6BC0' },
-      { id: 8, label: 'Car', type: 'item', value: 0, icon: 'car', weight: 0.5, color: '#EC407A' }
+      { id: 1, label: '₹500', type: 'cash', value: 500, icon: 'coin_500', weight: 1.5, color: '#F4B844' },
+      { id: 2, label: 'Mobile', type: 'item', value: 0, icon: 'mobile', weight: 1.5, color: '#A0257B' },
+      { id: 3, label: '₹10', type: 'cash', value: 10, icon: 'coin_10', weight: 12, color: '#368A3E' },
+      { id: 4, label: 'Coupon', type: 'coupon', value: 0, icon: 'coupon', weight: 7, color: '#66349E' },
+      { id: 5, label: 'Bike', type: 'item', value: 0, icon: 'bike', weight: 0.5, color: '#1D2C7C' },
+      { id: 6, label: '₹50', type: 'cash', value: 50, icon: 'coin_50', weight: 6, color: '#E4641A' },
+      { id: 7, label: 'Headphone', type: 'item', value: 0, icon: 'headphone', weight: 2, color: '#117A7C' },
+      { id: 8, label: 'Mystery Box', type: 'mystery_box', value: 0, icon: 'mystery_box', weight: 5, color: '#63258A' },
+      { id: 9, label: '₹5', type: 'cash', value: 5, icon: 'coin_5', weight: 16, color: '#DF751A' },
+      { id: 10, label: 'Free Spin', type: 'free_spin', value: 1, icon: 'free_spin', weight: 8, color: '#6D2F9E' },
+      { id: 11, label: 'Laptop', type: 'item', value: 0, icon: 'laptop', weight: 0.5, color: '#1C65D1' },
+      { id: 12, label: '₹100', type: 'cash', value: 100, icon: 'coin_100', weight: 3, color: '#32883F' },
+      { id: 13, label: 'Earbuds', type: 'item', value: 0, icon: 'earbuds', weight: 2, color: '#642B91' },
+      { id: 14, label: 'Car', type: 'item', value: 0, icon: 'car', weight: 0.2, color: '#DE5268' },
+      { id: 15, label: 'Better Luck Next Time', type: 'none', value: 0, icon: 'better_luck', weight: 14.8, color: '#1A7AC9' },
+      { id: 16, label: 'Smart TV', type: 'item', value: 0, icon: 'smart_tv', weight: 1, color: '#702D9C' },
+      { id: 17, label: '₹1', type: 'cash', value: 1, icon: 'coin_1', weight: 19, color: '#DC4A58' }
     ]
   },
   fdPlans: [
@@ -52,19 +66,36 @@ const defaultState = {
 
 let db = JSON.parse(JSON.stringify(defaultState));
 
+const FREE_SPIN_COOLDOWN_MS = 24 * 3600 * 1000;
+
+function mergeLoadedState(loaded) {
+  const merged = { ...defaultState, ...loaded };
+  const loadedSettings = (loaded && loaded.settings) || {};
+  merged.settings = { ...defaultState.settings, ...loadedSettings };
+  // Upgrade untouched legacy 8-slice default to the 17-slice STAR SPIN wheel
+  if (
+    Array.isArray(loadedSettings.wheelSegments) &&
+    loadedSettings.wheelSegments.length === 8 &&
+    !loadedSettings.wheelSegments.some(s => s.type === 'mystery_box' || s.type === 'coupon')
+  ) {
+    merged.settings.wheelSegments = defaultState.settings.wheelSegments;
+  }
+  return merged;
+}
+
 async function initDB() {
   if (pool) {
     await pool.query(`CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, data JSONB NOT NULL)`);
     const res = await pool.query(`SELECT data FROM app_state WHERE id = 1`);
     if (res.rows.length > 0) {
-      db = { ...defaultState, ...res.rows[0].data };
+      db = mergeLoadedState(res.rows[0].data);
     } else {
       await pool.query(`INSERT INTO app_state (id, data) VALUES (1, $1)`, [db]);
     }
     console.log('Connected to PostgreSQL');
   } else if (fs.existsSync(DATA_FILE)) {
     try {
-      db = { ...defaultState, ...JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) };
+      db = mergeLoadedState(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
     } catch (e) {
       console.error('JSON read error');
     }
@@ -82,15 +113,12 @@ async function saveDB() {
   }
 }
 
-function getTodayIST() {
-  return new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
-}
-
-function refreshUserDailySpin(user) {
-  const today = getTodayIST();
-  if (user.lastFreeSpinDate !== today) {
-    user.freeSpins = Number(db.settings.dailyFreeSpins) || 0;
-    user.lastFreeSpinDate = today;
+function syncUserSpinTimer(user) {
+  const totalSpins = (Number(user.freeSpins) || 0) + (Number(user.paidSpins) || 0);
+  if (totalSpins > 0) {
+    user.nextFreeSpinAt = null;
+  } else if (!user.nextFreeSpinAt && !user.pendingReward) {
+    user.nextFreeSpinAt = Date.now() + FREE_SPIN_COOLDOWN_MS;
   }
 }
 
@@ -119,7 +147,7 @@ app.post('/api/auth/login', async (req, res) => {
       wallet: 0,
       freeSpins: Number(db.settings.dailyFreeSpins) || 1,
       paidSpins: 0,
-      lastFreeSpinDate: getTodayIST(),
+      nextFreeSpinAt: null,
       pendingReward: null,
       blocked: false,
       createdAt: Date.now()
@@ -134,7 +162,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
   }
 
-  refreshUserDailySpin(user);
+  syncUserSpinTimer(user);
   await saveDB();
   res.json({ ok: true, user });
 });
@@ -145,7 +173,7 @@ app.get('/api/user/state', async (req, res) => {
   if (!user) return res.status(404).json({ ok: false, message: 'User nahi mila' });
   if (user.blocked) return res.status(403).json({ ok: false, message: 'Account blocked hai' });
 
-  refreshUserDailySpin(user);
+  syncUserSpinTimer(user);
   await saveDB();
 
   res.json({
@@ -159,6 +187,11 @@ app.get('/api/user/state', async (req, res) => {
       minWithdrawal: db.settings.minWithdrawal,
       upiId: db.settings.upiId,
       qrImageUrl: db.settings.qrImageUrl,
+      mysteryBoxAmount: Number(db.settings.mysteryBoxAmount) || 50,
+      mysteryBoxPlanId: db.settings.mysteryBoxPlanId || 'plan_weekly',
+      couponCode: db.settings.couponCode || 'STAR50',
+      couponTitle: db.settings.couponTitle || 'Special Bonus Coupon',
+      couponDescription: db.settings.couponDescription || '',
       wheelSegments: db.settings.wheelSegments,
       fdPlans: db.fdPlans.filter(p => p.active)
     },
@@ -173,7 +206,6 @@ app.post('/api/spin/play', async (req, res) => {
   const user = db.users[userId];
   if (!user || user.blocked) return res.status(403).json({ ok: false, message: 'Invalid user' });
 
-  refreshUserDailySpin(user);
   if (user.pendingReward) {
     return res.status(400).json({ ok: false, message: 'Pehle apna pichla reward claim karein!' });
   }
@@ -183,7 +215,9 @@ app.post('/api/spin/play', async (req, res) => {
   } else if (user.paidSpins > 0) {
     user.paidSpins -= 1;
   } else {
-    return res.status(400).json({ ok: false, message: 'Spin khatam ho gaye hain. Naye spin buy karein!' });
+    syncUserSpinTimer(user);
+    await saveDB();
+    return res.status(400).json({ ok: false, message: 'Spin khatam ho gaye hain. 24h timer check karein ya spin buy karein!' });
   }
 
   const segments = db.settings.wheelSegments;
@@ -201,9 +235,35 @@ app.post('/api/spin/play', async (req, res) => {
   }
 
   const wonSegment = segments[selectedIndex];
-  user.pendingReward = { ...wonSegment, wonAt: Date.now() };
+  const mysteryAmt = Number(db.settings.mysteryBoxAmount) || 50;
+  const mysteryPlan = db.fdPlans.find(p => p.id === db.settings.mysteryBoxPlanId && p.active) || db.fdPlans.find(p => p.active);
+
+  user.pendingReward = {
+    ...wonSegment,
+    wonAt: Date.now(),
+    ...(wonSegment.type === 'mystery_box'
+      ? {
+          mysteryAmount: mysteryAmt,
+          mysteryPlanName: mysteryPlan ? mysteryPlan.name : 'Fixed Interest Plan',
+          mysteryPlanDays: mysteryPlan ? Number(mysteryPlan.days) : 7,
+          mysteryPlanInterest: mysteryPlan ? Number(mysteryPlan.interestPercent) : 10
+        }
+      : {}),
+    ...(wonSegment.type === 'coupon'
+      ? {
+          couponCode: db.settings.couponCode || 'STAR50',
+          couponTitle: db.settings.couponTitle || 'Special Bonus Coupon',
+          couponDescription: db.settings.couponDescription || ''
+        }
+      : {})
+  };
+
+  if ((Number(user.freeSpins) || 0) + (Number(user.paidSpins) || 0) <= 0 && wonSegment.type !== 'free_spin') {
+    user.nextFreeSpinAt = Date.now() + FREE_SPIN_COOLDOWN_MS;
+  }
+
   await saveDB();
-  res.json({ ok: true, segmentIndex: selectedIndex, segment: wonSegment, user });
+  res.json({ ok: true, segmentIndex: selectedIndex, segment: user.pendingReward, user });
 });
 
 app.post('/api/spin/claim', async (req, res) => {
@@ -229,6 +289,79 @@ app.post('/api/spin/claim', async (req, res) => {
       note: 'Spin Win Claim: ' + reward.label,
       createdAt: Date.now()
     });
+  } else if (reward.type === 'free_spin') {
+    const spinsWon = Number(reward.value) || 1;
+    user.freeSpins = (Number(user.freeSpins) || 0) + spinsWon;
+    user.nextFreeSpinAt = null;
+    db.transactions.unshift({
+      id: 'TX' + Date.now(),
+      userId: user.id,
+      userName: user.name,
+      type: 'spin_bonus',
+      amount: 0,
+      status: 'approved',
+      note: `Spin Win: +${spinsWon} Free Spin`,
+      createdAt: Date.now()
+    });
+  } else if (reward.type === 'mystery_box') {
+    const principal = Number(reward.mysteryAmount || db.settings.mysteryBoxAmount) || 50;
+    const plan =
+      db.fdPlans.find(p => p.id === db.settings.mysteryBoxPlanId && p.active) ||
+      db.fdPlans.find(p => p.active) || {
+        id: 'mystery_plan',
+        name: reward.mysteryPlanName || 'Weekly Fixed Plan',
+        days: Number(reward.mysteryPlanDays) || 7,
+        interestPercent: Number(reward.mysteryPlanInterest) || 10
+      };
+    const rate = Number(plan.interestPercent) || 10;
+    const days = Number(plan.days) || 7;
+    const maturityAmount = Number((principal + (principal * rate) / 100).toFixed(2));
+    const now = Date.now();
+    const fd = {
+      id: 'FD' + now,
+      userId: user.id,
+      userName: user.name,
+      planId: plan.id,
+      planName: `${plan.name} (Mystery Box)`,
+      days,
+      interestPercent: rate,
+      principal,
+      maturityAmount,
+      startTime: now,
+      maturesAt: now + days * 86400000,
+      status: 'active',
+      source: 'mystery_box'
+    };
+    db.fds.unshift(fd);
+    db.transactions.unshift({
+      id: 'TX' + now,
+      userId: user.id,
+      userName: user.name,
+      type: 'mystery_box_fd',
+      amount: principal,
+      status: 'approved',
+      note: `Mystery Box ₹${principal} auto-invested in ${plan.name}`,
+      createdAt: now
+    });
+  } else if (reward.type === 'coupon') {
+    const code = reward.couponCode || db.settings.couponCode || 'STAR50';
+    const title = reward.couponTitle || db.settings.couponTitle || 'Special Bonus Coupon';
+    db.prizeClaims.unshift({
+      id: 'CPN' + Date.now(),
+      userId: user.id,
+      userName: user.name,
+      phone: user.phone,
+      kind: 'coupon',
+      prizeLabel: `Coupon: ${code}`,
+      couponCode: code,
+      couponTitle: title,
+      couponDescription: reward.couponDescription || db.settings.couponDescription || '',
+      address: title,
+      status: 'approved',
+      createdAt: Date.now()
+    });
+  } else if (reward.type === 'none') {
+    // Better Luck Next Time - no payout
   } else {
     db.prizeClaims.unshift({
       id: 'PRZ' + Date.now(),
@@ -242,8 +375,40 @@ app.post('/api/spin/claim', async (req, res) => {
     });
   }
 
+  syncUserSpinTimer(user);
   await saveDB();
   res.json({ ok: true, user, claimed: reward });
+});
+
+app.post('/api/spin/claim-free', async (req, res) => {
+  const { userId } = req.body;
+  const user = db.users[userId];
+  if (!user || user.blocked) return res.status(403).json({ ok: false, message: 'Invalid user' });
+
+  const totalSpins = (Number(user.freeSpins) || 0) + (Number(user.paidSpins) || 0);
+  if (totalSpins > 0) {
+    return res.status(400).json({ ok: false, message: 'Aapke paas abhi spins bache hue hain!' });
+  }
+  if (!user.nextFreeSpinAt || Date.now() < user.nextFreeSpinAt) {
+    return res.status(400).json({ ok: false, message: 'Abhi 24h timer poora nahi hua hai!' });
+  }
+
+  const grant = Number(db.settings.dailyFreeSpins) || 1;
+  user.freeSpins = grant;
+  user.nextFreeSpinAt = null;
+  db.transactions.unshift({
+    id: 'TX' + Date.now(),
+    userId: user.id,
+    userName: user.name,
+    type: 'daily_free_claim',
+    amount: 0,
+    status: 'approved',
+    note: `24h Free Spin Claimed (+${grant} Free Spin)`,
+    createdAt: Date.now()
+  });
+
+  await saveDB();
+  res.json({ ok: true, user });
 });
 
 app.post('/api/spin/buy', async (req, res) => {
@@ -259,6 +424,7 @@ app.post('/api/spin/buy', async (req, res) => {
 
   user.wallet = Number((user.wallet - cost).toFixed(2));
   user.paidSpins += qty;
+  user.nextFreeSpinAt = null;
 
   db.transactions.unshift({
     id: 'TX' + Date.now(),
@@ -436,7 +602,12 @@ app.post('/api/admin/settings', adminAuth, async (req, res) => {
     dailyFreeSpins: Number(updates.dailyFreeSpins ?? db.settings.dailyFreeSpins),
     spinPrice: Number(updates.spinPrice ?? db.settings.spinPrice),
     minDeposit: Number(updates.minDeposit ?? db.settings.minDeposit),
-    minWithdrawal: Number(updates.minWithdrawal ?? db.settings.minWithdrawal)
+    minWithdrawal: Number(updates.minWithdrawal ?? db.settings.minWithdrawal),
+    mysteryBoxAmount: Number(updates.mysteryBoxAmount ?? db.settings.mysteryBoxAmount ?? 50),
+    mysteryBoxPlanId: updates.mysteryBoxPlanId ?? db.settings.mysteryBoxPlanId ?? 'plan_weekly',
+    couponCode: updates.couponCode ?? db.settings.couponCode ?? 'STAR50',
+    couponTitle: updates.couponTitle ?? db.settings.couponTitle ?? 'Special Bonus Coupon',
+    couponDescription: updates.couponDescription ?? db.settings.couponDescription ?? ''
   };
   await saveDB();
   res.json({ ok: true, settings: db.settings });
@@ -607,13 +778,24 @@ app.get('/admin', (req, res) => {
 
   <div id="tab-wheel" class="hidden">
     <div class="card">
+      <h2>Mystery Box & Coupon Management</h2>
+      <div class="grid">
+        <div><label>Mystery Box Investment Amount (₹)</label><input type="number" id="setMysteryAmount" placeholder="50" /></div>
+        <div><label>Mystery Box Target Fixed Plan</label><select id="setMysteryPlanId"></select></div>
+        <div><label>Coupon Code (Show on Win)</label><input type="text" id="setCouponCode" placeholder="STAR50" /></div>
+        <div><label>Coupon Offer Title</label><input type="text" id="setCouponTitle" placeholder="50% Special Bonus Coupon" /></div>
+        <div><label>Coupon Description</label><input type="text" id="setCouponDesc" placeholder="Admin offer details" /></div>
+      </div>
+      <button class="green" onclick="saveMysteryCouponSettings()">Save Mystery Box & Coupon</button>
+    </div>
+    <div class="card">
       <h2>Spin Rate & Daily Free Limit</h2>
       <div class="grid">
         <div><label>Daily Free Spins</label><input type="number" id="setFreeSpins" /></div>
         <div><label>1 Spin Price (₹)</label><input type="number" id="setSpinPrice" /></div>
         <div><label>Buy Packs (comma separated)</label><input type="text" id="setSpinPacks" placeholder="1,5,10" /></div>
       </div>
-      <h2>Wheel Segments (8 Slices - Weight = Winning Chance)</h2>
+      <h2>Wheel Segments (Weight = Winning Chance)</h2>
       <div id="segmentsEditor"></div>
       <button class="green" onclick="saveWheelSettings()">Save Wheel & Spin Settings</button>
     </div>
@@ -718,6 +900,13 @@ function renderAll() {
   document.getElementById('setFreeSpins').value = s.dailyFreeSpins;
   document.getElementById('setSpinPrice').value = s.spinPrice;
   document.getElementById('setSpinPacks').value = (s.spinPacks || [1,5,10]).join(',');
+  document.getElementById('setMysteryAmount').value = s.mysteryBoxAmount ?? 50;
+  document.getElementById('setCouponCode').value = s.couponCode || 'STAR50';
+  document.getElementById('setCouponTitle').value = s.couponTitle || '';
+  document.getElementById('setCouponDesc').value = s.couponDescription || '';
+  document.getElementById('setMysteryPlanId').innerHTML = stateData.fdPlans.map(p =>
+    \`<option value="\${p.id}" \${p.id === s.mysteryBoxPlanId ? 'selected' : ''}>\${p.name} (\${p.days}d - \${p.interestPercent}%)</option>\`
+  ).join('');
   document.getElementById('setMinDep').value = s.minDeposit;
   document.getElementById('setMinWdr').value = s.minWithdrawal;
   document.getElementById('setUpiId').value = s.upiId;
@@ -731,9 +920,13 @@ function renderAll() {
         <select id="seg_type_\${i}">
           <option value="cash" \${seg.type==='cash'?'selected':''}>Cash (Wallet)</option>
           <option value="item" \${seg.type==='item'?'selected':''}>Physical Item</option>
+          <option value="free_spin" \${seg.type==='free_spin'?'selected':''}>Free Spin</option>
+          <option value="mystery_box" \${seg.type==='mystery_box'?'selected':''}>Mystery Box (Auto FD)</option>
+          <option value="coupon" \${seg.type==='coupon'?'selected':''}>Coupon</option>
+          <option value="none" \${seg.type==='none'?'selected':''}>Better Luck (No Reward)</option>
         </select>
       </div>
-      <div><label>Cash Value (₹)</label><input type="number" id="seg_val_\${i}" value="\${seg.value}" /></div>
+      <div><label>Value (₹ or Spins)</label><input type="number" id="seg_val_\${i}" value="\${seg.value}" /></div>
       <div><label>Win Weight (%)</label><input type="number" step="0.1" id="seg_w_\${i}" value="\${seg.weight}" /></div>
     </div>
   \`).join('');
@@ -792,6 +985,18 @@ function renderAll() {
       <td><button class="\${u.blocked?'green':'red'}" onclick="toggleBlock('\${u.id}', \${!u.blocked})">\${u.blocked?'Unblock':'Block'}</button></td>
     </tr>
   \`).join('');
+}
+
+async function saveMysteryCouponSettings() {
+  await api('/api/admin/settings', 'POST', {
+    mysteryBoxAmount: Number(document.getElementById('setMysteryAmount').value) || 50,
+    mysteryBoxPlanId: document.getElementById('setMysteryPlanId').value,
+    couponCode: document.getElementById('setCouponCode').value.trim() || 'STAR50',
+    couponTitle: document.getElementById('setCouponTitle').value.trim(),
+    couponDescription: document.getElementById('setCouponDesc').value.trim()
+  });
+  alert('Mystery Box & Coupon settings saved!');
+  login();
 }
 
 async function saveWheelSettings() {

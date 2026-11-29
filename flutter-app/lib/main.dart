@@ -485,11 +485,17 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   final _planDaysCtrl = TextEditingController();
   final _planRateCtrl = TextEditingController();
   final _spinRateCtrl = TextEditingController();
+  final _mysteryAmtCtrl = TextEditingController();
+  final _couponCodeCtrl = TextEditingController();
+  final _couponTitleCtrl = TextEditingController();
+  final _couponDescCtrl = TextEditingController();
+  String _selectedMysteryPlanId = 'plan_weekly';
 
   late AnimationController _wheelCtrl;
   late AnimationController _ambientCtrl;
   late AnimationController _pointerCtrl;
-  double _currentAngle = pi;
+  Timer? _countdownTimer;
+  double _currentAngle = 0;
   bool _initialAngleAligned = false;
   int _lastPegIndex = -1;
   bool _isSpinning = false;
@@ -500,6 +506,11 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     _wheelCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 4400));
     _ambientCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600))..repeat();
     _pointerCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 160));
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _user != null && _user!['nextFreeSpinAt'] != null) {
+        setState(() {});
+      }
+    });
 
     if (widget.isDemo) {
       _initDemoState();
@@ -511,10 +522,23 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   void _alignInitialAngle(List segments) {
     if (_initialAngleAligned || segments.isEmpty) return;
     _initialAngleAligned = true;
-    final idx100 = segments.indexWhere((s) => s['label'].toString().contains('100'));
-    final int startIdx = idx100 >= 0 ? idx100 : 0;
+    int startIdx = segments.indexWhere((s) => s['label'].toString().contains('500'));
+    if (startIdx < 0) {
+      startIdx = segments.indexWhere((s) => s['label'].toString().contains('100'));
+    }
+    if (startIdx < 0) startIdx = 0;
     final double sweep = (2 * pi) / segments.length;
     _currentAngle = (2 * pi - (startIdx * sweep)) % (2 * pi);
+  }
+
+  void _syncDemoSpinTimer() {
+    if (_user == null) return;
+    final int total = (_user!['freeSpins'] as num).toInt() + (_user!['paidSpins'] as num).toInt();
+    if (total > 0) {
+      _user!['nextFreeSpinAt'] = null;
+    } else if (_user!['nextFreeSpinAt'] == null && _user!['pendingReward'] == null) {
+      _user!['nextFreeSpinAt'] = DateTime.now().millisecondsSinceEpoch + 86400000;
+    }
   }
 
   void _initDemoState() {
@@ -526,6 +550,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
         'wallet': 500.0,
         'freeSpins': 2,
         'paidSpins': 3,
+        'nextFreeSpinAt': null,
         'pendingReward': null,
         'blocked': false,
       };
@@ -537,15 +562,29 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
         'minWithdrawal': 100,
         'upiId': 'demo-merchant@upi',
         'qrImageUrl': '',
+        'mysteryBoxAmount': 50.0,
+        'mysteryBoxPlanId': 'plan_weekly',
+        'couponCode': 'STAR50',
+        'couponTitle': '50% Special Bonus Coupon',
+        'couponDescription': 'Admin ke dwara diya gaya special offer coupon!',
         'wheelSegments': [
-          {'id': 1, 'label': '₹1', 'type': 'cash', 'value': 1, 'icon': 'coin_1', 'weight': 25, 'color': '#EE6E63'},
-          {'id': 2, 'label': '₹5', 'type': 'cash', 'value': 5, 'icon': 'coin_5', 'weight': 20, 'color': '#189488'},
-          {'id': 3, 'label': '₹10', 'type': 'cash', 'value': 10, 'icon': 'coin_10', 'weight': 18, 'color': '#1682D4'},
-          {'id': 4, 'label': '₹50', 'type': 'cash', 'value': 50, 'icon': 'coin_50', 'weight': 14, 'color': '#369348'},
-          {'id': 5, 'label': '₹100', 'type': 'cash', 'value': 100, 'icon': 'coin_100', 'weight': 10, 'color': '#F9CE63'},
-          {'id': 6, 'label': 'Mobile', 'type': 'item', 'value': 0, 'icon': 'mobile', 'weight': 6, 'color': '#B59FDF'},
-          {'id': 7, 'label': 'Bike', 'type': 'item', 'value': 0, 'icon': 'bike', 'weight': 4, 'color': '#8349BE'},
-          {'id': 8, 'label': 'Car', 'type': 'item', 'value': 0, 'icon': 'car', 'weight': 3, 'color': '#E25B88'},
+          {'id': 1, 'label': '₹500', 'type': 'cash', 'value': 500, 'icon': 'coin_500', 'weight': 1.5, 'color': '#F4B844'},
+          {'id': 2, 'label': 'Mobile', 'type': 'item', 'value': 0, 'icon': 'mobile', 'weight': 1.5, 'color': '#A0257B'},
+          {'id': 3, 'label': '₹10', 'type': 'cash', 'value': 10, 'icon': 'coin_10', 'weight': 12, 'color': '#368A3E'},
+          {'id': 4, 'label': 'Coupon', 'type': 'coupon', 'value': 0, 'icon': 'coupon', 'weight': 7, 'color': '#66349E'},
+          {'id': 5, 'label': 'Bike', 'type': 'item', 'value': 0, 'icon': 'bike', 'weight': 0.5, 'color': '#1D2C7C'},
+          {'id': 6, 'label': '₹50', 'type': 'cash', 'value': 50, 'icon': 'coin_50', 'weight': 6, 'color': '#E4641A'},
+          {'id': 7, 'label': 'Headphone', 'type': 'item', 'value': 0, 'icon': 'headphone', 'weight': 2, 'color': '#117A7C'},
+          {'id': 8, 'label': 'Mystery Box', 'type': 'mystery_box', 'value': 0, 'icon': 'mystery_box', 'weight': 5, 'color': '#63258A'},
+          {'id': 9, 'label': '₹5', 'type': 'cash', 'value': 5, 'icon': 'coin_5', 'weight': 16, 'color': '#DF751A'},
+          {'id': 10, 'label': 'Free Spin', 'type': 'free_spin', 'value': 1, 'icon': 'free_spin', 'weight': 8, 'color': '#6D2F9E'},
+          {'id': 11, 'label': 'Laptop', 'type': 'item', 'value': 0, 'icon': 'laptop', 'weight': 0.5, 'color': '#1C65D1'},
+          {'id': 12, 'label': '₹100', 'type': 'cash', 'value': 100, 'icon': 'coin_100', 'weight': 3, 'color': '#32883F'},
+          {'id': 13, 'label': 'Earbuds', 'type': 'item', 'value': 0, 'icon': 'earbuds', 'weight': 2, 'color': '#642B91'},
+          {'id': 14, 'label': 'Car', 'type': 'item', 'value': 0, 'icon': 'car', 'weight': 0.2, 'color': '#DE5268'},
+          {'id': 15, 'label': 'Better Luck Next Time', 'type': 'none', 'value': 0, 'icon': 'better_luck', 'weight': 14.8, 'color': '#1A7AC9'},
+          {'id': 16, 'label': 'Smart TV', 'type': 'item', 'value': 0, 'icon': 'smart_tv', 'weight': 1, 'color': '#702D9C'},
+          {'id': 17, 'label': '₹1', 'type': 'cash', 'value': 1, 'icon': 'coin_1', 'weight': 19, 'color': '#DC4A58'},
         ],
         'fdPlans': [
           {'id': 'plan_weekly', 'name': 'Weekly Fixed Plan', 'days': 7, 'interestPercent': 10, 'minAmount': 50, 'maxAmount': 50000, 'active': true},
@@ -554,6 +593,11 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       };
       _alignInitialAngle(_config!['wheelSegments']);
       _spinRateCtrl.text = '10';
+      _mysteryAmtCtrl.text = '50';
+      _selectedMysteryPlanId = 'plan_weekly';
+      _couponCodeCtrl.text = 'STAR50';
+      _couponTitleCtrl.text = '50% Special Bonus Coupon';
+      _couponDescCtrl.text = 'Admin ke dwara diya gaya special offer coupon!';
       _transactions = [
         {'id': 'DEMO1', 'type': 'bonus', 'amount': 500, 'status': 'approved', 'note': 'Demo Testing Bonus'},
       ];
@@ -565,6 +609,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _countdownTimer?.cancel();
     _wheelCtrl.dispose();
     _ambientCtrl.dispose();
     _pointerCtrl.dispose();
@@ -576,6 +621,10 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     _planDaysCtrl.dispose();
     _planRateCtrl.dispose();
     _spinRateCtrl.dispose();
+    _mysteryAmtCtrl.dispose();
+    _couponCodeCtrl.dispose();
+    _couponTitleCtrl.dispose();
+    _couponDescCtrl.dispose();
     super.dispose();
   }
 
@@ -640,8 +689,9 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
         } else if (paid > 0) {
           _user!['paidSpins'] = paid - 1;
         } else {
+          _syncDemoSpinTimer();
           setState(() => _isSpinning = false);
-          _snack('Spin khatam ho gaye! Neeche se extra spins buy karein.');
+          _snack('Spin khatam ho gaye! 24h timer check karein ya neeche se extra spins buy karein.');
           return;
         }
 
@@ -660,7 +710,33 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
           r -= w;
         }
         wonSeg = Map<String, dynamic>.from(segments[targetIdx]);
+        if (wonSeg['type'] == 'mystery_box') {
+          final List fdPlans = _config!['fdPlans'] ?? [];
+          Map<String, dynamic>? targetPlan;
+          for (final p in fdPlans) {
+            if (p['id'] == _config!['mysteryBoxPlanId']) {
+              targetPlan = Map<String, dynamic>.from(p);
+              break;
+            }
+          }
+          if (targetPlan == null && fdPlans.isNotEmpty) {
+            targetPlan = Map<String, dynamic>.from(fdPlans.first);
+          }
+          wonSeg['mysteryAmount'] = (_config!['mysteryBoxAmount'] as num?)?.toDouble() ?? 50.0;
+          wonSeg['mysteryPlanId'] = targetPlan?['id'] ?? 'plan_weekly';
+          wonSeg['mysteryPlanName'] = targetPlan?['name'] ?? 'Weekly Fixed Plan';
+          wonSeg['mysteryPlanDays'] = targetPlan?['days'] ?? 7;
+          wonSeg['mysteryPlanInterest'] = targetPlan?['interestPercent'] ?? 10;
+        } else if (wonSeg['type'] == 'coupon') {
+          wonSeg['couponCode'] = _config!['couponCode'] ?? 'STAR50';
+          wonSeg['couponTitle'] = _config!['couponTitle'] ?? 'Special Bonus Coupon';
+          wonSeg['couponDescription'] = _config!['couponDescription'] ?? '';
+        }
         _user!['pendingReward'] = wonSeg;
+        if (((_user!['freeSpins'] as num).toInt() + (_user!['paidSpins'] as num).toInt()) <= 0 &&
+            wonSeg['type'] != 'free_spin') {
+          _user!['nextFreeSpinAt'] = DateTime.now().millisecondsSinceEpoch + 86400000;
+        }
       } else {
         final res = await http.post(
           Uri.parse('${widget.serverUrl}/api/spin/play'),
@@ -800,6 +876,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                 setState(() {
                   _dailyBonusClaimed = true;
                   _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + 1;
+                  _user!['nextFreeSpinAt'] = null;
                   _user!['wallet'] = (_user!['wallet'] as num).toDouble() + 25;
                   _transactions.insert(0, {
                     'id': 'BON${DateTime.now().millisecondsSinceEpoch}',
@@ -832,42 +909,154 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     );
   }
 
+  Future<void> _claimFreeSpin() async {
+    HapticFeedback.mediumImpact();
+    if (widget.isDemo) {
+      final int? nextAt = (_user?['nextFreeSpinAt'] as num?)?.toInt();
+      if (nextAt == null || DateTime.now().millisecondsSinceEpoch < nextAt) {
+        _snack('Abhi 24h timer poora nahi hua hai!');
+        return;
+      }
+      final int grant = (_config?['dailyFreeSpins'] as num?)?.toInt() ?? 1;
+      setState(() {
+        _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + grant;
+        _user!['nextFreeSpinAt'] = null;
+        _transactions.insert(0, {
+          'id': 'TX${DateTime.now().millisecondsSinceEpoch}',
+          'type': 'daily_free_claim',
+          'amount': 0,
+          'status': 'approved',
+          'note': '24h Free Spin Claimed (+$grant Free Spin)',
+        });
+      });
+      _snack('+$grant Free Spin claim ho gaya!');
+      return;
+    }
+
+    try {
+      final res = await http.post(
+        Uri.parse('${widget.serverUrl}/api/spin/claim-free'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'userId': widget.userId}),
+      );
+      final d = jsonDecode(res.body);
+      _snack(d['ok'] == true ? 'Free Spin claim ho gaya!' : (d['message'] ?? 'Error'));
+      _fetchState();
+    } catch (e) {
+      _snack('Claim error: $e');
+    }
+  }
+
   void _showClaimDialog(Map<String, dynamic> reward) {
     final addressCtrl = TextEditingController();
-    final bool isCash = reward['type'] == 'cash';
+    final String type = (reward['type'] ?? 'cash').toString();
 
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => _RewardCelebrationDialog(
         reward: reward,
-        isCash: isCash,
+        config: _config ?? const {},
         addressCtrl: addressCtrl,
+        onCopyCoupon: (code) {
+          Clipboard.setData(ClipboardData(text: code));
+          _snack('Coupon "$code" copy ho gaya!');
+        },
         onClaim: () async {
           Navigator.pop(ctx);
           if (widget.isDemo) {
             setState(() {
               _user!['pendingReward'] = null;
-              if (isCash) {
+              final int now = DateTime.now().millisecondsSinceEpoch;
+              if (type == 'cash') {
                 final double amt = (reward['value'] as num).toDouble();
                 _user!['wallet'] = (_user!['wallet'] as num).toDouble() + amt;
                 _transactions.insert(0, {
-                  'id': 'TX${DateTime.now().millisecondsSinceEpoch}',
+                  'id': 'TX$now',
                   'type': 'spin_win',
                   'amount': amt,
                   'status': 'approved',
                   'note': 'Spin Win Claim: ${reward['label']}',
                 });
+              } else if (type == 'free_spin') {
+                final int spinsWon = (reward['value'] as num?)?.toInt() ?? 1;
+                _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + spinsWon;
+                _user!['nextFreeSpinAt'] = null;
+                _transactions.insert(0, {
+                  'id': 'TX$now',
+                  'type': 'spin_bonus',
+                  'amount': 0,
+                  'status': 'approved',
+                  'note': 'Spin Win: +$spinsWon Free Spin',
+                });
+              } else if (type == 'mystery_box') {
+                final double principal =
+                    (reward['mysteryAmount'] as num?)?.toDouble() ?? (_config!['mysteryBoxAmount'] as num?)?.toDouble() ?? 50.0;
+                final List fdPlans = _config!['fdPlans'] ?? [];
+                Map<String, dynamic>? plan;
+                for (final p in fdPlans) {
+                  if (p['id'] == (_config!['mysteryBoxPlanId'] ?? reward['mysteryPlanId'])) {
+                    plan = Map<String, dynamic>.from(p);
+                    break;
+                  }
+                }
+                if (plan == null && fdPlans.isNotEmpty) {
+                  plan = Map<String, dynamic>.from(fdPlans.first);
+                }
+                final String planName = (plan?['name'] ?? reward['mysteryPlanName'] ?? 'Weekly Fixed Plan').toString();
+                final int days = (plan?['days'] as num?)?.toInt() ?? (reward['mysteryPlanDays'] as num?)?.toInt() ?? 7;
+                final double rate = (plan?['interestPercent'] as num?)?.toDouble() ??
+                    (reward['mysteryPlanInterest'] as num?)?.toDouble() ??
+                    10.0;
+                final double maturity = double.parse((principal + (principal * rate / 100)).toStringAsFixed(2));
+                _fds.insert(0, {
+                  'id': 'FD$now',
+                  'planName': '$planName (Mystery Box)',
+                  'days': days,
+                  'interestPercent': rate,
+                  'principal': principal,
+                  'maturityAmount': maturity,
+                  'maturesAt': now + days * 86400000,
+                  'status': 'active',
+                  'source': 'mystery_box',
+                });
+                _transactions.insert(0, {
+                  'id': 'TX$now',
+                  'type': 'mystery_box_fd',
+                  'amount': principal,
+                  'status': 'approved',
+                  'note': 'Mystery Box ₹$principal auto-invested in $planName',
+                });
+              } else if (type == 'coupon') {
+                final String code = (reward['couponCode'] ?? _config!['couponCode'] ?? 'STAR50').toString();
+                final String title = (reward['couponTitle'] ?? _config!['couponTitle'] ?? 'Special Bonus Coupon').toString();
+                _prizeClaims.insert(0, {
+                  'id': 'CPN$now',
+                  'kind': 'coupon',
+                  'prizeLabel': 'Coupon: $code',
+                  'couponCode': code,
+                  'couponTitle': title,
+                  'status': 'approved',
+                });
+              } else if (type == 'none') {
+                // Better Luck Next Time - no payout
               } else {
                 _prizeClaims.insert(0, {
-                  'id': 'PRZ${DateTime.now().millisecondsSinceEpoch}',
+                  'id': 'PRZ$now',
                   'prizeLabel': reward['label'],
                   'address': addressCtrl.text.trim().isEmpty ? 'Demo Address' : addressCtrl.text.trim(),
                   'status': 'pending',
                 });
               }
+              _syncDemoSpinTimer();
             });
-            _snack('Reward Claim Ho Gaya!');
+            if (type == 'mystery_box') {
+              _snack('Mystery Box amount Fixed Interest investment mein add ho gaya!');
+            } else if (type == 'none') {
+              _snack('Agli spin mein zaroor jeetenge!');
+            } else {
+              _snack('Reward Claim Ho Gaya!');
+            }
           } else {
             final res = await http.post(
               Uri.parse('${widget.serverUrl}/api/spin/claim'),
@@ -878,7 +1067,9 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
               }),
             );
             final d = jsonDecode(res.body);
-            _snack(d['ok'] == true ? 'Reward Claim Ho Gaya!' : (d['message'] ?? 'Error'));
+            _snack(d['ok'] == true
+                ? (type == 'none' ? 'Agli baar zaroor jeetenge!' : 'Reward Claim Ho Gaya!')
+                : (d['message'] ?? 'Error'));
             _fetchState();
           }
         },
@@ -899,6 +1090,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       setState(() {
         _user!['wallet'] = wallet - cost;
         _user!['paidSpins'] = (_user!['paidSpins'] as num).toInt() + count;
+        _user!['nextFreeSpinAt'] = null;
         _transactions.insert(0, {
           'id': 'TX${DateTime.now().millisecondsSinceEpoch}',
           'type': 'buy_spin',
@@ -1282,12 +1474,25 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     );
   }
 
+  String _formatDurationHMS(int ms) {
+    final int totalSecs = max(0, (ms / 1000).ceil());
+    final int h = totalSecs ~/ 3600;
+    final int m = (totalSecs % 3600) ~/ 60;
+    final int s = totalSecs % 60;
+    return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
   Widget _buildSpinTab() {
     final List segments = _config!['wheelSegments'];
     final List packs = _config!['spinPacks'] ?? [1, 5, 10];
     final num spinPrice = _config!['spinPrice'] ?? 10;
     final int freeSpins = (_user!['freeSpins'] as num).toInt();
     final int paidSpins = (_user!['paidSpins'] as num).toInt();
+    final int totalSpins = freeSpins + paidSpins;
+    final int? nextFreeAt = (_user!['nextFreeSpinAt'] as num?)?.toInt();
+    final int nowMs = DateTime.now().millisecondsSinceEpoch;
+    final int remMs = nextFreeAt != null ? max(0, nextFreeAt - nowMs) : 0;
+    final bool showTimerBox = totalSpins <= 0;
 
     return Stack(
       children: [
@@ -1303,24 +1508,25 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
           ),
         ),
         SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 20),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 18),
           child: Column(
             children: [
-              // User Profile Strip + Daily Bonus Button
+              // User Profile Strip + Daily Bonus Button (no truncation)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
                       decoration: BoxDecoration(
-                        color: const Color(0x99FFFFFF),
-                        borderRadius: BorderRadius.circular(20),
+                        color: const Color(0xB3FFFFFF),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0x55E7DAC2)),
                       ),
                       child: Row(
                         children: [
-                          const CrownAvatarBadge(size: 46),
-                          const SizedBox(width: 10),
+                          const CrownAvatarBadge(size: 40),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1328,20 +1534,23 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                                 Row(
                                   children: [
                                     Flexible(
-                                      child: Text(
-                                        _user!['name'].toString(),
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppColors.textDark,
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          _user!['name'].toString(),
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.textDark,
+                                          ),
                                         ),
                                       ),
                                     ),
                                     if (widget.isDemo)
                                       Container(
-                                        margin: const EdgeInsets.only(left: 6),
-                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        margin: const EdgeInsets.only(left: 5),
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                         decoration: BoxDecoration(
                                           gradient: const LinearGradient(
                                             colors: [AppColors.goldBright, AppColors.gold],
@@ -1352,30 +1561,33 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                                           'DEMO',
                                           style: TextStyle(
                                             color: AppColors.navyDark,
-                                            fontSize: 10,
+                                            fontSize: 9.5,
                                             fontWeight: FontWeight.w900,
                                           ),
                                         ),
                                       ),
                                   ],
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 2),
                                 Row(
                                   children: [
                                     SizedBox(
-                                      width: 18,
-                                      height: 15,
+                                      width: 16,
+                                      height: 13,
                                       child: CustomPaint(painter: _MiniCoinStackPainter()),
                                     ),
-                                    const SizedBox(width: 5),
-                                    Flexible(
-                                      child: Text(
-                                        'Spins: ${freeSpins + paidSpins} (Free: $freeSpins)',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.textDark,
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          'Spins: $totalSpins (Free: $freeSpins)',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.textDark,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1388,14 +1600,14 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   BouncyTap(
                     onTap: _showDailyBonusSheet,
                     child: Stack(
                       clipBehavior: Clip.none,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
                           decoration: BoxDecoration(
                             gradient: const LinearGradient(
                               begin: Alignment.topCenter,
@@ -1411,18 +1623,18 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.card_giftcard_rounded, color: AppColors.goldBright, size: 19),
-                              SizedBox(width: 6),
+                              Icon(Icons.card_giftcard_rounded, color: AppColors.goldBright, size: 17),
+                              SizedBox(width: 5),
                               Text(
                                 'Daily Bonus',
                                 style: TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 12.5,
+                                  fontSize: 12,
                                 ),
                               ),
-                              SizedBox(width: 2),
-                              Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 18),
+                              SizedBox(width: 1),
+                              Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 16),
                             ],
                           ),
                         ),
@@ -1445,35 +1657,35 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
 
-              // Luxury 3D Spin Wheel + Pedestal + Top Shield Pointer
+              // Luxury 3D Spin Wheel + Multi-Tier Pedestal + Top Shield Pointer
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: SizedBox(
-                  width: 340,
+                  width: 344,
                   height: 368,
                   child: Stack(
                     alignment: Alignment.topCenter,
                     children: [
                       // Pedestal Stand behind wheel bottom
                       Positioned(
-                        bottom: 2,
+                        bottom: 0,
                         child: CustomPaint(
-                          size: const Size(240, 62),
+                          size: const Size(256, 66),
                           painter: _PedestalStandPainter(),
                         ),
                       ),
                       // Outer shadow & Main Wheel
                       Positioned(
-                        top: 14,
+                        top: 12,
                         child: Container(
-                          width: 320,
-                          height: 320,
+                          width: 324,
+                          height: 324,
                           decoration: const BoxDecoration(
                             shape: BoxShape.circle,
                             boxShadow: [
-                              BoxShadow(color: Color(0x3D1A1208), blurRadius: 22, offset: Offset(0, 12)),
+                              BoxShadow(color: Color(0x451A1208), blurRadius: 22, offset: Offset(0, 10)),
                             ],
                           ),
                           child: Stack(
@@ -1482,7 +1694,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                               AnimatedBuilder(
                                 animation: _ambientCtrl,
                                 builder: (_, __) => CustomPaint(
-                                  size: const Size(320, 320),
+                                  size: const Size(324, 324),
                                   painter: LuxuryWheelPainter(
                                     segments: segments,
                                     angle: _currentAngle,
@@ -1501,7 +1713,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                                       shape: BoxShape.circle,
                                       boxShadow: [
                                         BoxShadow(
-                                          color: Color.fromARGB((55 + 45 * pulse).round(), 243, 192, 67),
+                                          color: Color.fromARGB((60 + 50 * pulse).round(), 243, 192, 67),
                                           blurRadius: 16 + 8 * pulse,
                                           spreadRadius: 1 + 2 * pulse,
                                         ),
@@ -1512,7 +1724,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                                 },
                                 child: BouncyTap(
                                   onTap: _spinWheel,
-                                  child: const CenterSpinMedallion(size: 92),
+                                  child: const CenterSpinMedallion(size: 84),
                                 ),
                               ),
                             ],
@@ -1543,14 +1755,14 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
 
               // Primary SPIN NOW Pill Button
               BouncyTap(
                 onTap: _isSpinning ? null : _spinWheel,
                 child: Container(
                   width: double.infinity,
-                  height: 58,
+                  height: 54,
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
@@ -1584,13 +1796,13 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                                 child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.goldBright),
                               )
                             else
-                              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 32),
+                              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
                             const SizedBox(width: 8),
                             Text(
                               _isSpinning ? 'GHOOM RAHA HAI...' : 'SPIN NOW',
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 19,
+                                fontSize: 18,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 1.0,
                               ),
@@ -1602,12 +1814,114 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
+
+              // 24h Free Spin Cooldown Timer & Claim Card (Shown when spins reach 0)
+              if (showTimerBox) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [AppColors.navyLight, AppColors.navyDark],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.gold, width: 1.6),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x280A1833), blurRadius: 10, offset: Offset(0, 4)),
+                    ],
+                  ),
+                  child: remMs > 0
+                      ? Column(
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.hourglass_bottom_rounded, color: AppColors.goldBright, size: 22),
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'Next Free Spin in: ',
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
+                                ),
+                                Text(
+                                  _formatDurationHMS(remMs),
+                                  style: const TextStyle(
+                                    color: AppColors.goldBright,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 17,
+                                    letterSpacing: 1.0,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: LinearProgressIndicator(
+                                value: 1.0 - (remMs / 86400000).clamp(0.0, 1.0),
+                                minHeight: 6,
+                                backgroundColor: Colors.white12,
+                                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            const Text(
+                              '24 ghante poore hone ke baad free spin claim hoga — ya neeche se extra spins buy karein.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            const Icon(Icons.auto_awesome, color: AppColors.goldBright, size: 26),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '24h Complete! Free Spin Ready',
+                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                                  ),
+                                  Text(
+                                    'Apna agla free spin abhi claim karein.',
+                                    style: TextStyle(color: AppColors.goldBright, fontSize: 11.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            BouncyTap(
+                              onTap: _claimFreeSpin,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [AppColors.goldBright, AppColors.gold],
+                                  ),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Text(
+                                  'CLAIM',
+                                  style: TextStyle(
+                                    color: AppColors.navyDark,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+
+              const SizedBox(height: 12),
 
               // Extra Spins Buy Card
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
                 decoration: BoxDecoration(
                   color: AppColors.cardSurface,
                   borderRadius: BorderRadius.circular(22),
@@ -1623,7 +1937,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                       children: [
                         Transform.rotate(
                           angle: -0.22,
-                          child: const Icon(Icons.confirmation_number, color: AppColors.navy, size: 25),
+                          child: const Icon(Icons.confirmation_number, color: AppColors.navy, size: 24),
                         ),
                         const SizedBox(width: 8),
                         Flexible(
@@ -1631,14 +1945,14 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                             'Extra Spins Buy Karein (₹$spinPrice / Spin)',
                             style: const TextStyle(
                               fontWeight: FontWeight.w800,
-                              fontSize: 15,
+                              fontSize: 14.5,
                               color: AppColors.textDark,
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     if (packs.length <= 3)
                       Row(
                         children: List.generate(packs.length, (idx) {
@@ -2097,19 +2411,43 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
           const SizedBox(height: 16),
           const Text('Recent Wallet & Prize History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textDark)),
           const SizedBox(height: 8),
-          ..._prizeClaims.map((p) => Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.cardSurface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.cardBorder),
+          ..._prizeClaims.map((p) {
+            final bool isCoupon = p['kind'] == 'coupon' || (p['couponCode'] ?? '').toString().isNotEmpty;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(
+                color: AppColors.cardSurface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: ListTile(
+                leading: Icon(
+                  isCoupon ? Icons.confirmation_number_rounded : Icons.card_giftcard,
+                  color: AppColors.goldDark,
                 ),
-                child: ListTile(
-                  leading: const Icon(Icons.card_giftcard, color: AppColors.goldDark),
-                  title: Text('Prize Claim: ${p['prizeLabel']}', style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w700)),
-                  subtitle: Text('Status: ${p['status'].toString().toUpperCase()}', style: const TextStyle(color: AppColors.textMuted)),
+                title: Text(
+                  isCoupon ? '${p['prizeLabel']}' : 'Prize Claim: ${p['prizeLabel']}',
+                  style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w700),
                 ),
-              )),
+                subtitle: Text(
+                  isCoupon
+                      ? '${p['couponTitle'] ?? ''} • Status: ${p['status'].toString().toUpperCase()}'
+                      : 'Status: ${p['status'].toString().toUpperCase()}',
+                  style: const TextStyle(color: AppColors.textMuted),
+                ),
+                trailing: isCoupon
+                    ? IconButton(
+                        icon: const Icon(Icons.copy, color: AppColors.navy, size: 20),
+                        onPressed: () {
+                          final code = (p['couponCode'] ?? '').toString();
+                          Clipboard.setData(ClipboardData(text: code));
+                          _snack('Coupon "$code" copy ho gaya!');
+                        },
+                      )
+                    : null,
+              ),
+            );
+          }),
           ..._transactions.map((t) {
             final num amt = t['amount'] as num;
             final bool positive = amt >= 0;
@@ -2183,10 +2521,23 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                       onPressed: () {
                         setState(() {
                           _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + 5;
+                          _user!['nextFreeSpinAt'] = null;
                         });
                         _snack('+5 Free Spins Add Ho Gaye');
                       },
                       child: const Text('+5 Free Spins'),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: AppColors.navyDark),
+                      onPressed: () {
+                        setState(() {
+                          _user!['freeSpins'] = 0;
+                          _user!['paidSpins'] = 0;
+                          _user!['nextFreeSpinAt'] = DateTime.now().millisecondsSinceEpoch - 1000;
+                        });
+                        _snack('Spins 0 & 24h Timer Complete! Spin Wheel tab par Claim button dekhein.');
+                      },
+                      child: const Text('Test 24h Claim Ready', style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ],
                 ),
@@ -2212,6 +2563,82 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                       child: const Text('Update Rate', style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _luxuryCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Mystery Box & Coupon Management', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.textDark)),
+                const SizedBox(height: 4),
+                const Text(
+                  'Mystery Box jeetne par yeh amount seedha selected Fixed Interest plan mein invest hoga. Coupon jeetne par neeche wala coupon show hoga.',
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _mysteryAmtCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: AppColors.textDark),
+                  decoration: const InputDecoration(labelText: 'Mystery Box Investment Price (₹)', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: (_config!['fdPlans'] as List).any((p) => p['id'] == _selectedMysteryPlanId)
+                      ? _selectedMysteryPlanId
+                      : ((_config!['fdPlans'] as List).isNotEmpty ? (_config!['fdPlans'] as List).first['id'].toString() : null),
+                  dropdownColor: AppColors.cardSurface,
+                  style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w600, fontSize: 13.5),
+                  decoration: const InputDecoration(labelText: 'Target Fixed Interest Plan', isDense: true),
+                  items: (_config!['fdPlans'] as List).map<DropdownMenuItem<String>>((p) {
+                    return DropdownMenuItem<String>(
+                      value: p['id'].toString(),
+                      child: Text('${p['name']} (${p['days']}d • +${p['interestPercent']}%)'),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => _selectedMysteryPlanId = val);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _couponCodeCtrl,
+                  style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.bold),
+                  decoration: const InputDecoration(labelText: 'Coupon Code (e.g. STAR50)', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _couponTitleCtrl,
+                  style: const TextStyle(color: AppColors.textDark),
+                  decoration: const InputDecoration(labelText: 'Coupon Offer Title', isDense: true),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _couponDescCtrl,
+                  style: const TextStyle(color: AppColors.textDark),
+                  decoration: const InputDecoration(labelText: 'Coupon Description', isDense: true),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: AppColors.navy, foregroundColor: Colors.white),
+                    onPressed: () {
+                      final mAmt = double.tryParse(_mysteryAmtCtrl.text) ?? 50;
+                      setState(() {
+                        _config!['mysteryBoxAmount'] = mAmt > 0 ? mAmt : 50;
+                        _config!['mysteryBoxPlanId'] = _selectedMysteryPlanId;
+                        _config!['couponCode'] = _couponCodeCtrl.text.trim().isEmpty ? 'STAR50' : _couponCodeCtrl.text.trim();
+                        _config!['couponTitle'] = _couponTitleCtrl.text.trim();
+                        _config!['couponDescription'] = _couponDescCtrl.text.trim();
+                      });
+                      _snack('Mystery Box (₹${_config!['mysteryBoxAmount']}) & Coupon "${_config!['couponCode']}" saved!');
+                    },
+                    child: const Text('Save Mystery Box & Coupon', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
                 ),
               ],
             ),
@@ -2738,16 +3165,16 @@ class _CenterMedallionPainter extends CustomPainter {
       starPaint,
     );
 
-    // Laurel wreath arcs left & right
+    // Laurel wreath arcs left & right (tucked neatly clear of "SPIN" text)
     final leafPaint = Paint()
       ..color = AppColors.gold
       ..style = PaintingStyle.fill;
     for (final side in [-1.0, 1.0]) {
       for (int i = 0; i < 6; i++) {
         final double t = i / 5.0;
-        final double a = (pi * 0.62 - t * pi * 0.66) * side;
+        final double a = (pi * 0.56 - t * pi * 0.58) * side;
         final double arcAngle = pi / 2 + a;
-        final double leafR = innerR * 0.72;
+        final double leafR = innerR * 0.77;
         final pos = Offset(
           center.dx + leafR * cos(arcAngle),
           center.dy + leafR * sin(arcAngle),
@@ -2755,7 +3182,7 @@ class _CenterMedallionPainter extends CustomPainter {
         canvas.save();
         canvas.translate(pos.dx, pos.dy);
         canvas.rotate(arcAngle + (side > 0 ? 0.5 : -0.5));
-        canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: 4.5, height: 8.5), leafPaint);
+        canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: 3.4, height: 6.8), leafPaint);
         canvas.restore();
       }
     }
@@ -2766,9 +3193,9 @@ class _CenterMedallionPainter extends CustomPainter {
         text: 'SPIN',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 19,
+          fontSize: 17,
           fontWeight: FontWeight.w900,
-          letterSpacing: 0.8,
+          letterSpacing: 0.7,
           shadows: [Shadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 1))],
         ),
       ),
@@ -2845,49 +3272,39 @@ class _PedestalStandPainter extends CustomPainter {
 
     // Ground soft shadow
     canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2, h * 0.80), width: w * 0.92, height: h * 0.34),
+      Rect.fromCenter(center: Offset(w / 2, h * 0.84), width: w * 0.94, height: h * 0.30),
       Paint()
-        ..color = const Color(0x3D231509)
+        ..color = const Color(0x45231509)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
     );
 
-    // Lower bronze base tier
-    final baseRect = Rect.fromCenter(center: Offset(w / 2, h * 0.68), width: w * 0.86, height: h * 0.42);
-    canvas.drawOval(
-      baseRect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF5D4632), Color(0xFF332316)],
-        ).createShader(baseRect),
-    );
-    canvas.drawOval(
-      baseRect,
-      Paint()
-        ..color = AppColors.gold
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
-    );
+    final tiers = [
+      (cy: h * 0.73, width: w * 0.88, height: h * 0.34, topC: const Color(0xFF6B4D2B), botC: const Color(0xFF2D1D0E)),
+      (cy: h * 0.55, width: w * 0.72, height: h * 0.32, topC: const Color(0xFF7D5A31), botC: const Color(0xFF392513)),
+      (cy: h * 0.38, width: w * 0.56, height: h * 0.30, topC: const Color(0xFF8F683A), botC: const Color(0xFF472F18)),
+    ];
 
-    // Upper bronze neck tier
-    final topRect = Rect.fromCenter(center: Offset(w / 2, h * 0.42), width: w * 0.66, height: h * 0.44);
-    canvas.drawOval(
-      topRect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF72573E), Color(0xFF3D2A1C)],
-        ).createShader(topRect),
-    );
-    canvas.drawOval(
-      topRect,
-      Paint()
-        ..color = AppColors.goldBright
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.2,
-    );
+    for (final tier in tiers) {
+      final rect = Rect.fromCenter(center: Offset(w / 2, tier.cy), width: tier.width, height: tier.height);
+      canvas.drawOval(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [tier.topC, tier.botC],
+          ).createShader(rect),
+      );
+      canvas.drawOval(
+        rect,
+        Paint()
+          ..shader = const LinearGradient(
+            colors: [AppColors.goldDark, AppColors.goldBright, AppColors.goldDark],
+          ).createShader(rect)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.1,
+      );
+    }
   }
 
   @override
@@ -2957,29 +3374,36 @@ class LuxuryWheelPainter extends CustomPainter {
         ).createShader(Rect.fromCircle(center: center, radius: outerRadius - 2.8)),
     );
 
-    // 2. 16 Animated Golden Bulbs on Bezel
-    const int bulbCount = 16;
+    // 2. 24 Animated Glowing Golden Marquee Bulbs on Bezel
+    const int bulbCount = 24;
     final double bulbRingR = outerRadius - bezelWidth * 0.5;
     for (int b = 0; b < bulbCount; b++) {
       final double bAngle = -pi / 2 + (b * 2 * pi / bulbCount) + (isSpinning ? angle * 0.25 : 0);
       final pos = Offset(center.dx + bulbRingR * cos(bAngle), center.dy + bulbRingR * sin(bAngle));
 
       final double wave = isSpinning
-          ? (0.5 + 0.5 * sin(bulbPhase * 12 * pi + b * 1.4))
-          : (0.5 + 0.5 * sin(bulbPhase * 2 * pi + b * 0.8));
+          ? (0.5 + 0.5 * sin(bulbPhase * 12 * pi + b * 1.2))
+          : (0.55 + 0.45 * sin(bulbPhase * 2 * pi + b * 0.65));
 
       canvas.drawCircle(
         pos,
-        5.5,
+        7.0,
         Paint()
-          ..color = Color.fromARGB((50 + 80 * wave).round(), 255, 229, 148)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          ..color = Color.fromARGB((95 + 100 * wave).round(), 255, 224, 130)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
       );
       canvas.drawCircle(
         pos,
-        3.2,
+        3.6,
         Paint()
-          ..color = Color.lerp(AppColors.goldDark, AppColors.goldBright, 0.45 + 0.55 * wave)!,
+          ..shader = RadialGradient(
+            colors: [
+              Colors.white,
+              Color.lerp(AppColors.gold, AppColors.goldBright, wave)!,
+              AppColors.goldDark,
+            ],
+            stops: const [0.15, 0.65, 1.0],
+          ).createShader(Rect.fromCircle(center: pos, radius: 3.6)),
       );
     }
 
@@ -2988,8 +3412,8 @@ class LuxuryWheelPainter extends CustomPainter {
     for (int i = 0; i < segments.length; i++) {
       final seg = segments[i];
       final Color base = _resolveSegmentColor(seg['color'] ?? '#1682D4');
-      final Color lighter = Color.lerp(base, Colors.white, 0.18)!;
-      final Color deeper = Color.lerp(base, Colors.black, 0.14)!;
+      final Color lighter = Color.lerp(base, Colors.white, 0.16)!;
+      final Color deeper = Color.lerp(base, Colors.black, 0.16)!;
 
       final double startAngle = -pi / 2 - sweep / 2 + i * sweep + angle;
 
@@ -3007,7 +3431,7 @@ class LuxuryWheelPainter extends CustomPainter {
     // 4. Slice Divider Lines (Crisp light gold/cream lines)
     final dividerPaint = Paint()
       ..color = const Color(0xCCFFF4D2)
-      ..strokeWidth = 1.8;
+      ..strokeWidth = 1.4;
     for (int i = 0; i < segments.length; i++) {
       final double startAngle = -pi / 2 - sweep / 2 + i * sweep + angle;
       canvas.drawLine(
@@ -3028,56 +3452,365 @@ class LuxuryWheelPainter extends CustomPainter {
           colors: [AppColors.goldBright, AppColors.gold, AppColors.goldDark],
         ).createShader(wheelRect)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.2,
+        ..strokeWidth = 3.0,
     );
 
-    // 6. Upright Prize Icons & Labels inside each rotating wedge
+    // 6. Upright Prize Icons & Compact Labels inside each rotating wedge
+    final bool denseWheel = segments.length >= 12;
     for (int i = 0; i < segments.length; i++) {
       final seg = segments[i];
       final Color base = _resolveSegmentColor(seg['color'] ?? '#1682D4');
-      final bool darkInk = base.computeLuminance() > 0.44;
+      final bool darkInk = base.computeLuminance() > 0.48;
       final double midAngle = -pi / 2 + i * sweep + angle;
 
-      final Offset prizeAnchor = Offset(
-        center.dx + (wheelRadius * 0.65) * cos(midAngle),
-        center.dy + (wheelRadius * 0.65) * sin(midAngle),
-      );
+      final double iconR = wheelRadius * (denseWheel ? 0.80 : 0.72);
+      final double textR = wheelRadius * (denseWheel ? 0.56 : 0.50);
+
+      final Offset iconPos = Offset(center.dx + iconR * cos(midAngle), center.dy + iconR * sin(midAngle));
+      final Offset textPos = Offset(center.dx + textR * cos(midAngle), center.dy + textR * sin(midAngle));
 
       final String iconType = (seg['icon'] ?? '').toString();
-      final String label = (seg['label'] ?? '').toString();
+      final String rawLabel = (seg['label'] ?? '').toString();
+      final String displayLabel = _formatWheelLabel(rawLabel, denseWheel);
 
-      _drawSliceIcon(canvas, iconType, Offset(prizeAnchor.dx, prizeAnchor.dy - 9));
+      canvas.save();
+      canvas.translate(iconPos.dx, iconPos.dy);
+      if (denseWheel) {
+        canvas.scale(0.68, 0.68);
+      }
+      _drawSliceIcon(canvas, iconType, Offset.zero);
+      canvas.restore();
 
+      final double fontSize = _calcLabelFontSize(displayLabel, denseWheel);
       final tp = TextPainter(
         text: TextSpan(
-          text: label,
+          text: displayLabel,
           style: TextStyle(
             color: darkInk ? AppColors.navyDark : Colors.white,
             fontWeight: FontWeight.w900,
-            fontSize: label.length > 4 ? 13 : 15,
+            fontSize: fontSize,
+            height: 1.05,
             shadows: darkInk
                 ? null
-                : const [Shadow(color: Color(0x88000000), blurRadius: 3, offset: Offset(0, 1))],
+                : const [Shadow(color: Color(0xAA000000), blurRadius: 3, offset: Offset(0, 1))],
           ),
         ),
+        textAlign: TextAlign.center,
         textDirection: TextDirection.ltr,
       )..layout();
 
-      tp.paint(canvas, Offset(prizeAnchor.dx - tp.width / 2, prizeAnchor.dy + 10));
+      tp.paint(canvas, Offset(textPos.dx - tp.width / 2, textPos.dy - tp.height / 2));
     }
   }
 
+  String _formatWheelLabel(String raw, bool dense) {
+    if (!dense) return raw;
+    if (raw == 'Mystery Box') return 'Mystery\nBox';
+    if (raw == 'Free Spin') return 'Free\nSpin';
+    if (raw == 'Smart TV') return 'Smart\nTV';
+    if (raw == 'Better Luck Next Time') return 'Better\nLuck\nNext Time';
+    if (raw == 'Headphone') return 'Head-\nphone';
+    return raw;
+  }
+
+  double _calcLabelFontSize(String label, bool dense) {
+    if (!dense) return label.length > 4 ? 13.0 : 15.0;
+    if (label.contains('Next Time')) return 7.0;
+    if (label.contains('\n')) return 8.8;
+    if (label.length >= 7) return 8.4;
+    if (label.length >= 5) return 9.2;
+    return 10.6;
+  }
+
   void _drawSliceIcon(Canvas canvas, String iconType, Offset pos) {
-    if (iconType == 'mobile') {
-      _drawPhoneIcon(canvas, pos);
-    } else if (iconType == 'bike') {
-      _drawBikeIcon(canvas, pos);
-    } else if (iconType == 'car') {
-      _drawCarIcon(canvas, pos);
-    } else {
-      final int stackCount = (iconType == 'coin_100' || iconType == 'coin_50') ? 3 : 2;
-      _drawGoldCoinStack(canvas, pos, stackCount);
+    switch (iconType) {
+      case 'mobile':
+        _drawPhoneIcon(canvas, pos);
+        break;
+      case 'bike':
+        _drawBikeIcon(canvas, pos);
+        break;
+      case 'car':
+        _drawCarIcon(canvas, pos);
+        break;
+      case 'coupon':
+        _drawCouponIcon(canvas, pos);
+        break;
+      case 'headphone':
+        _drawHeadphoneIcon(canvas, pos);
+        break;
+      case 'mystery_box':
+        _drawMysteryBoxIcon(canvas, pos);
+        break;
+      case 'free_spin':
+        _drawFreeSpinIcon(canvas, pos);
+        break;
+      case 'laptop':
+        _drawLaptopIcon(canvas, pos);
+        break;
+      case 'earbuds':
+        _drawEarbudsIcon(canvas, pos);
+        break;
+      case 'smart_tv':
+        _drawSmartTvIcon(canvas, pos);
+        break;
+      case 'better_luck':
+        _drawBetterLuckIcon(canvas, pos);
+        break;
+      default:
+        final int stackCount = (iconType == 'coin_500' || iconType == 'coin_100' || iconType == 'coin_50') ? 3 : 2;
+        _drawGoldCoinStack(canvas, pos, stackCount);
     }
+  }
+
+  void _drawCouponIcon(Canvas canvas, Offset pos) {
+    canvas.save();
+    canvas.translate(pos.dx, pos.dy);
+    canvas.rotate(-0.22);
+    final ticketRect = Rect.fromCenter(center: Offset.zero, width: 32, height: 20);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(ticketRect.shift(const Offset(1.5, 2.5)), const Radius.circular(4)),
+      Paint()..color = const Color(0x45000000),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(ticketRect, const Radius.circular(4)),
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFFFFEE99), Color(0xFFF3C043)],
+        ).createShader(ticketRect),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(ticketRect, const Radius.circular(4)),
+      Paint()
+        ..color = const Color(0xFFB47812)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+    // Ticket notches
+    canvas.drawCircle(const Offset(-16, 0), 3.2, Paint()..color = const Color(0xFF66349E));
+    canvas.drawCircle(const Offset(16, 0), 3.2, Paint()..color = const Color(0xFF66349E));
+
+    final tp = TextPainter(
+      text: const TextSpan(
+        text: '%',
+        style: TextStyle(color: AppColors.navyDark, fontSize: 13, fontWeight: FontWeight.w900),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+    canvas.restore();
+  }
+
+  void _drawHeadphoneIcon(Canvas canvas, Offset pos) {
+    // Shadow
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy + 13), width: 28, height: 6),
+      Paint()..color = const Color(0x40000000),
+    );
+    // Headband arc
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy + 2), width: 26, height: 26),
+      pi,
+      pi,
+      false,
+      Paint()
+        ..color = const Color(0xFFF1F5F9)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.8
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy + 2), width: 26, height: 26),
+      pi + 0.5,
+      pi - 1.0,
+      false,
+      Paint()
+        ..color = AppColors.navyDark
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.0
+        ..strokeCap = StrokeCap.round,
+    );
+    // Left & right earcups
+    for (final side in [-1.0, 1.0]) {
+      final cup = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(pos.dx + side * 12.5, pos.dy + 5), width: 7.5, height: 14),
+        const Radius.circular(3.5),
+      );
+      canvas.drawRRect(cup, Paint()..color = AppColors.navyDark);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(pos.dx + side * 11.2, pos.dy + 5), width: 3.5, height: 11),
+          const Radius.circular(2),
+        ),
+        Paint()..color = const Color(0xFF38BDF8),
+      );
+    }
+  }
+
+  void _drawMysteryBoxIcon(Canvas canvas, Offset pos) {
+    // Shadow
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy + 13), width: 30, height: 7),
+      Paint()..color = const Color(0x45000000),
+    );
+    // Box body
+    final bodyRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy + 3), width: 24, height: 18),
+      const Radius.circular(3),
+    );
+    canvas.drawRRect(
+      bodyRect,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFFEF4444), Color(0xFFB91C1C)],
+        ).createShader(bodyRect.outerRect),
+    );
+    // Box lid
+    final lidRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy - 6), width: 27, height: 7),
+      const Radius.circular(2.5),
+    );
+    canvas.drawRRect(lidRect, Paint()..color = const Color(0xFFDC2626));
+    // Gold ribbons
+    final goldPaint = Paint()..color = AppColors.goldBright;
+    canvas.drawRect(Rect.fromCenter(center: Offset(pos.dx, pos.dy + 0.5), width: 5, height: 22), goldPaint);
+    canvas.drawRect(Rect.fromCenter(center: Offset(pos.dx, pos.dy + 3), width: 24, height: 4), goldPaint);
+    // Top bow loops
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(pos.dx - 4.5, pos.dy - 11.5), width: 7, height: 5),
+      Paint()
+        ..color = AppColors.goldBright
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(pos.dx + 4.5, pos.dy - 11.5), width: 7, height: 5),
+      Paint()
+        ..color = AppColors.goldBright
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+  }
+
+  void _drawFreeSpinIcon(Canvas canvas, Offset pos) {
+    final p = Paint()
+      ..color = AppColors.goldBright
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round;
+    final rect = Rect.fromCircle(center: pos, radius: 11);
+    canvas.drawArc(rect, -pi * 0.85, pi * 0.72, false, p);
+    canvas.drawArc(rect, pi * 0.15, pi * 0.72, false, p);
+    final fill = Paint()..color = AppColors.goldBright;
+    // Arrow heads
+    final topArrow = Path()
+      ..moveTo(pos.dx + 10, pos.dy - 11)
+      ..lineTo(pos.dx + 14, pos.dy - 3)
+      ..lineTo(pos.dx + 5, pos.dy - 4)
+      ..close();
+    final botArrow = Path()
+      ..moveTo(pos.dx - 10, pos.dy + 11)
+      ..lineTo(pos.dx - 14, pos.dy + 3)
+      ..lineTo(pos.dx - 5, pos.dy + 4)
+      ..close();
+    canvas.drawPath(topArrow, fill);
+    canvas.drawPath(botArrow, fill);
+  }
+
+  void _drawLaptopIcon(Canvas canvas, Offset pos) {
+    // Shadow
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy + 11), width: 34, height: 6),
+      Paint()..color = const Color(0x40000000),
+    );
+    // Screen bezel
+    final bezel = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy - 2), width: 26, height: 17),
+      const Radius.circular(2.5),
+    );
+    canvas.drawRRect(bezel, Paint()..color = const Color(0xFF0F172A));
+    // Display
+    final screen = Rect.fromCenter(center: Offset(pos.dx, pos.dy - 2), width: 22, height: 13);
+    canvas.drawRect(
+      screen,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF7DD3FC), Color(0xFF2563EB)],
+        ).createShader(screen),
+    );
+    // Keyboard base
+    final basePath = Path()
+      ..moveTo(pos.dx - 14, pos.dy + 7)
+      ..lineTo(pos.dx + 14, pos.dy + 7)
+      ..lineTo(pos.dx + 17, pos.dy + 11)
+      ..lineTo(pos.dx - 17, pos.dy + 11)
+      ..close();
+    canvas.drawPath(basePath, Paint()..color = const Color(0xFFCBD5E1));
+  }
+
+  void _drawEarbudsIcon(Canvas canvas, Offset pos) {
+    for (final side in [-1.0, 1.0]) {
+      final cx = pos.dx + side * 7.5;
+      // Stem
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(cx, pos.dy + 5), width: 4.5, height: 14),
+          const Radius.circular(2),
+        ),
+        Paint()..color = const Color(0xFFE2E8F0),
+      );
+      // Bud head
+      canvas.drawCircle(Offset(cx - side * 1.5, pos.dy - 3), 5.5, Paint()..color = Colors.white);
+      canvas.drawCircle(Offset(cx - side * 3.8, pos.dy - 3), 2.5, Paint()..color = const Color(0xFF334155));
+    }
+  }
+
+  void _drawSmartTvIcon(Canvas canvas, Offset pos) {
+    // TV Frame
+    final frame = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(pos.dx, pos.dy - 2), width: 32, height: 20),
+      const Radius.circular(2.5),
+    );
+    canvas.drawRRect(frame, Paint()..color = const Color(0xFF0F172A));
+    // Display
+    final screen = Rect.fromCenter(center: Offset(pos.dx, pos.dy - 2), width: 28, height: 16);
+    canvas.drawRect(
+      screen,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF38BDF8), Color(0xFF1D4ED8), Color(0xFF6D28D9)],
+        ).createShader(screen),
+    );
+    // Stand legs
+    final standP = Paint()
+      ..color = const Color(0xFFCBD5E1)
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(Offset(pos.dx - 7, pos.dy + 8), Offset(pos.dx - 11, pos.dy + 12), standP);
+    canvas.drawLine(Offset(pos.dx + 7, pos.dy + 8), Offset(pos.dx + 11, pos.dy + 12), standP);
+  }
+
+  void _drawBetterLuckIcon(Canvas canvas, Offset pos) {
+    // Crisp white/gold 4-leaf clover luck charm
+    final cloverPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFFFFFFFF), Color(0xFFBAE6FD)],
+      ).createShader(Rect.fromCircle(center: pos, radius: 13));
+    for (int k = 0; k < 4; k++) {
+      final double a = pi / 4 + k * pi / 2;
+      canvas.drawCircle(
+        Offset(pos.dx + 5.5 * cos(a), pos.dy + 5.5 * sin(a)),
+        5.5,
+        cloverPaint,
+      );
+    }
+    canvas.drawCircle(pos, 3.2, Paint()..color = AppColors.goldBright);
   }
 
   void _drawGoldCoinStack(Canvas canvas, Offset pos, int count) {
@@ -3417,14 +4150,16 @@ class _NavWheelIconPainter extends CustomPainter {
 
 class _RewardCelebrationDialog extends StatefulWidget {
   final Map<String, dynamic> reward;
-  final bool isCash;
+  final Map<String, dynamic> config;
   final TextEditingController addressCtrl;
+  final void Function(String code) onCopyCoupon;
   final VoidCallback onClaim;
 
   const _RewardCelebrationDialog({
     required this.reward,
-    required this.isCash,
+    required this.config,
     required this.addressCtrl,
+    required this.onCopyCoupon,
     required this.onClaim,
   });
 
@@ -3449,6 +4184,26 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
 
   @override
   Widget build(BuildContext context) {
+    final String type = (widget.reward['type'] ?? 'cash').toString();
+    final bool isNone = type == 'none';
+    final bool isCash = type == 'cash';
+    final bool isFreeSpin = type == 'free_spin';
+    final bool isMysteryBox = type == 'mystery_box';
+    final bool isCoupon = type == 'coupon';
+    final bool isPhysical = !isNone && !isCash && !isFreeSpin && !isMysteryBox && !isCoupon;
+
+    final num mysteryAmt = widget.reward['mysteryAmount'] ?? widget.config['mysteryBoxAmount'] ?? 50;
+    final String mysteryPlan = (widget.reward['mysteryPlanName'] ?? 'Fixed Interest Plan').toString();
+    final String couponCode = (widget.reward['couponCode'] ?? widget.config['couponCode'] ?? 'STAR50').toString();
+    final String couponTitle = (widget.reward['couponTitle'] ?? widget.config['couponTitle'] ?? 'Special Bonus Coupon').toString();
+    final String couponDesc = (widget.reward['couponDescription'] ?? widget.config['couponDescription'] ?? '').toString();
+
+    IconData badgeIcon = Icons.emoji_events_rounded;
+    if (isNone) badgeIcon = Icons.refresh_rounded;
+    if (isMysteryBox) badgeIcon = Icons.card_giftcard_rounded;
+    if (isCoupon) badgeIcon = Icons.confirmation_number_rounded;
+    if (isFreeSpin) badgeIcon = Icons.autorenew_rounded;
+
     return Dialog(
       backgroundColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24),
@@ -3469,10 +4224,10 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'BADHAI HO! AAP JEETE HAIN',
+            Text(
+              isNone ? 'KOSHISH JARI RAKHEIN!' : 'BADHAI HO! AAP JEETE HAIN',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w900,
                 color: AppColors.navyDark,
@@ -3504,29 +4259,94 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
                       gradient: const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]),
                       border: Border.all(color: AppColors.gold, width: 2.5),
                     ),
-                    child: const Icon(Icons.emoji_events_rounded, size: 42, color: AppColors.goldBright),
+                    child: Icon(badgeIcon, size: 40, color: AppColors.goldBright),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              widget.reward['label'].toString(),
-              style: const TextStyle(
-                fontSize: 32,
+              isNone ? 'Better Luck Next Time' : widget.reward['label'].toString(),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: isNone ? 22 : 30,
                 fontWeight: FontWeight.w900,
-                color: AppColors.emerald,
+                color: isNone ? AppColors.navy : AppColors.emerald,
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              widget.isCash
-                  ? 'Claim karte hi ₹${widget.reward['value']} aapke wallet mein add ho jayega.'
-                  : 'Apna delivery address dalein taaki admin prize bhej sake.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
-            ),
-            if (!widget.isCash) ...[
+            if (isCash)
+              Text(
+                'Claim karte hi ₹${widget.reward['value']} aapke wallet mein add ho jayega.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
+              )
+            else if (isFreeSpin)
+              Text(
+                'Claim karte hi +${widget.reward['value'] ?? 1} Free Spin aapke account mein add ho jayega.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
+              )
+            else if (isMysteryBox)
+              Text(
+                'Mystery Box mein ₹$mysteryAmt nikla hai! Claim karte hi yeh seedha aapke Fixed Interest ($mysteryPlan) investment mein chala jayega.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
+              )
+            else if (isCoupon) ...[
+              Text(
+                couponTitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w800, fontSize: 15),
+              ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.navyDark,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.gold, width: 1.8),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      couponCode,
+                      style: const TextStyle(
+                        color: AppColors.goldBright,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () => widget.onCopyCoupon(couponCode),
+                      child: const Icon(Icons.copy_rounded, color: Colors.white, size: 20),
+                    ),
+                  ],
+                ),
+              ),
+              if (couponDesc.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  couponDesc,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5),
+                ),
+              ],
+            ] else if (isNone)
+              const Text(
+                'Is baar luck nahi chala, agli spin mein bada prize jeetne ka chance hai!',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted, fontSize: 13.5),
+              )
+            else ...[
+              const Text(
+                'Apna delivery address dalein taaki admin prize bhej sake.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textMuted, fontSize: 13.5),
+              ),
               const SizedBox(height: 14),
               TextField(
                 controller: widget.addressCtrl,
@@ -3546,9 +4366,11 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
                   border: Border.all(color: AppColors.gold, width: 2),
                 ),
                 alignment: Alignment.center,
-                child: const Text(
-                  'CLAIM NOW',
-                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 0.8),
+                child: Text(
+                  isNone
+                      ? 'OK'
+                      : (isMysteryBox ? 'INVEST IN FIXED PLAN' : (isPhysical ? 'CLAIM PRIZE' : 'CLAIM NOW')),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: 0.7),
                 ),
               ),
             ),
