@@ -1,0 +1,41 @@
+name: Build Spin & Win Flutter APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+
+      - name: Prepare & Build Flutter APK
+        run: |
+          flutter create build_app --org com.spinwin.game --platforms android
+          cp flutter-app/pubspec.yaml build_app/pubspec.yaml
+          cp flutter-app/lib/main.dart build_app/lib/main.dart
+          cd build_app
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+          flutter pub get
+          flutter build apk --release --target-platform android-arm64
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spin-win-pro-apk
+          path: build_app/build/app/outputs/flutter-apk/app-release.apk
