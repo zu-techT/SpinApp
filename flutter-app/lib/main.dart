@@ -788,7 +788,13 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
 
       HapticFeedback.mediumImpact();
       setState(() => _isSpinning = false);
-      _showClaimDialog(wonSeg);
+      final String wonType = (wonSeg['type'] ?? 'cash').toString();
+      if (wonType != 'item') {
+        await _commitClaim(wonSeg, '', showToast: false);
+      }
+      if (mounted) {
+        _showClaimDialog(wonSeg);
+      }
     } catch (e) {
       setState(() => _isSpinning = false);
       _snack('Spin error: $e');
@@ -947,13 +953,134 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     }
   }
 
+  Future<void> _commitClaim(Map<String, dynamic> reward, String address, {bool showToast = true}) async {
+    final String type = (reward['type'] ?? 'cash').toString();
+    if (widget.isDemo) {
+      setState(() {
+        _user!['pendingReward'] = null;
+        final int now = DateTime.now().millisecondsSinceEpoch;
+        if (type == 'cash') {
+          final double amt = (reward['value'] as num).toDouble();
+          _user!['wallet'] = (_user!['wallet'] as num).toDouble() + amt;
+          _transactions.insert(0, {
+            'id': 'TX$now',
+            'type': 'spin_win',
+            'amount': amt,
+            'status': 'approved',
+            'note': 'Spin Win Claim: ${reward['label']}',
+          });
+        } else if (type == 'free_spin') {
+          final int spinsWon = (reward['value'] as num?)?.toInt() ?? 1;
+          _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + spinsWon;
+          _user!['nextFreeSpinAt'] = null;
+          _transactions.insert(0, {
+            'id': 'TX$now',
+            'type': 'spin_bonus',
+            'amount': 0,
+            'status': 'approved',
+            'note': 'Spin Win: +$spinsWon Free Spin',
+          });
+        } else if (type == 'mystery_box') {
+          final double principal =
+              (reward['mysteryAmount'] as num?)?.toDouble() ?? (_config!['mysteryBoxAmount'] as num?)?.toDouble() ?? 50.0;
+          final List fdPlans = _config!['fdPlans'] ?? [];
+          Map<String, dynamic>? plan;
+          for (final p in fdPlans) {
+            if (p['id'] == (_config!['mysteryBoxPlanId'] ?? reward['mysteryPlanId'])) {
+              plan = Map<String, dynamic>.from(p);
+              break;
+            }
+          }
+          if (plan == null && fdPlans.isNotEmpty) {
+            plan = Map<String, dynamic>.from(fdPlans.first);
+          }
+          final String planName = (plan?['name'] ?? reward['mysteryPlanName'] ?? 'Weekly Fixed Plan').toString();
+          final int days = (plan?['days'] as num?)?.toInt() ?? (reward['mysteryPlanDays'] as num?)?.toInt() ?? 7;
+          final double rate = (plan?['interestPercent'] as num?)?.toDouble() ??
+              (reward['mysteryPlanInterest'] as num?)?.toDouble() ??
+              10.0;
+          final double maturity = double.parse((principal + (principal * rate / 100)).toStringAsFixed(2));
+          _fds.insert(0, {
+            'id': 'FD$now',
+            'planName': '$planName (Mystery Box)',
+            'days': days,
+            'interestPercent': rate,
+            'principal': principal,
+            'maturityAmount': maturity,
+            'maturesAt': now + days * 86400000,
+            'status': 'active',
+            'source': 'mystery_box',
+          });
+          _transactions.insert(0, {
+            'id': 'TX$now',
+            'type': 'mystery_box_fd',
+            'amount': principal,
+            'status': 'approved',
+            'note': 'Mystery Box ₹$principal auto-invested in $planName',
+          });
+        } else if (type == 'coupon') {
+          final String code = (reward['couponCode'] ?? _config!['couponCode'] ?? 'STAR50').toString();
+          final String title = (reward['couponTitle'] ?? _config!['couponTitle'] ?? 'Special Bonus Coupon').toString();
+          _prizeClaims.insert(0, {
+            'id': 'CPN$now',
+            'kind': 'coupon',
+            'prizeLabel': 'Coupon: $code',
+            'couponCode': code,
+            'couponTitle': title,
+            'status': 'approved',
+          });
+        } else if (type == 'none') {
+          // Better Luck Next Time - no payout
+        } else {
+          _prizeClaims.insert(0, {
+            'id': 'PRZ$now',
+            'prizeLabel': reward['label'],
+            'address': address.trim().isEmpty ? 'Phone par sampark karein' : address.trim(),
+            'status': 'pending',
+          });
+        }
+        _syncDemoSpinTimer();
+      });
+      if (showToast) {
+        if (type == 'mystery_box') {
+          _snack('Mystery Box amount Fixed Interest investment mein add ho gaya!');
+        } else if (type == 'none') {
+          _snack('Agli spin mein zaroor jeetenge!');
+        } else {
+          _snack('Reward Claim Ho Gaya!');
+        }
+      }
+    } else {
+      try {
+        final res = await http.post(
+          Uri.parse('${widget.serverUrl}/api/spin/claim'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'userId': widget.userId,
+            'address': address.trim(),
+          }),
+        );
+        final d = jsonDecode(res.body);
+        if (showToast) {
+          _snack(d['ok'] == true
+              ? (type == 'none' ? 'Agli baar zaroor jeetenge!' : 'Reward Claim Ho Gaya!')
+              : (d['message'] ?? 'Error'));
+        }
+        await _fetchState();
+      } catch (e) {
+        if (showToast) _snack('Claim error: $e');
+      }
+    }
+  }
+
   void _showClaimDialog(Map<String, dynamic> reward) {
     final addressCtrl = TextEditingController();
     final String type = (reward['type'] ?? 'cash').toString();
+    final bool isPhysical = type == 'item';
 
     showDialog(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: !isPhysical,
       builder: (ctx) => _RewardCelebrationDialog(
         reward: reward,
         config: _config ?? const {},
@@ -962,115 +1089,42 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
           Clipboard.setData(ClipboardData(text: code));
           _snack('Coupon "$code" copy ho gaya!');
         },
-        onClaim: () async {
+        onClose: () async {
           Navigator.pop(ctx);
-          if (widget.isDemo) {
-            setState(() {
-              _user!['pendingReward'] = null;
-              final int now = DateTime.now().millisecondsSinceEpoch;
-              if (type == 'cash') {
-                final double amt = (reward['value'] as num).toDouble();
-                _user!['wallet'] = (_user!['wallet'] as num).toDouble() + amt;
-                _transactions.insert(0, {
-                  'id': 'TX$now',
-                  'type': 'spin_win',
-                  'amount': amt,
-                  'status': 'approved',
-                  'note': 'Spin Win Claim: ${reward['label']}',
-                });
-              } else if (type == 'free_spin') {
-                final int spinsWon = (reward['value'] as num?)?.toInt() ?? 1;
-                _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + spinsWon;
-                _user!['nextFreeSpinAt'] = null;
-                _transactions.insert(0, {
-                  'id': 'TX$now',
-                  'type': 'spin_bonus',
-                  'amount': 0,
-                  'status': 'approved',
-                  'note': 'Spin Win: +$spinsWon Free Spin',
-                });
-              } else if (type == 'mystery_box') {
-                final double principal =
-                    (reward['mysteryAmount'] as num?)?.toDouble() ?? (_config!['mysteryBoxAmount'] as num?)?.toDouble() ?? 50.0;
-                final List fdPlans = _config!['fdPlans'] ?? [];
-                Map<String, dynamic>? plan;
-                for (final p in fdPlans) {
-                  if (p['id'] == (_config!['mysteryBoxPlanId'] ?? reward['mysteryPlanId'])) {
-                    plan = Map<String, dynamic>.from(p);
-                    break;
-                  }
-                }
-                if (plan == null && fdPlans.isNotEmpty) {
-                  plan = Map<String, dynamic>.from(fdPlans.first);
-                }
-                final String planName = (plan?['name'] ?? reward['mysteryPlanName'] ?? 'Weekly Fixed Plan').toString();
-                final int days = (plan?['days'] as num?)?.toInt() ?? (reward['mysteryPlanDays'] as num?)?.toInt() ?? 7;
-                final double rate = (plan?['interestPercent'] as num?)?.toDouble() ??
-                    (reward['mysteryPlanInterest'] as num?)?.toDouble() ??
-                    10.0;
-                final double maturity = double.parse((principal + (principal * rate / 100)).toStringAsFixed(2));
-                _fds.insert(0, {
-                  'id': 'FD$now',
-                  'planName': '$planName (Mystery Box)',
-                  'days': days,
-                  'interestPercent': rate,
-                  'principal': principal,
-                  'maturityAmount': maturity,
-                  'maturesAt': now + days * 86400000,
-                  'status': 'active',
-                  'source': 'mystery_box',
-                });
-                _transactions.insert(0, {
-                  'id': 'TX$now',
-                  'type': 'mystery_box_fd',
-                  'amount': principal,
-                  'status': 'approved',
-                  'note': 'Mystery Box ₹$principal auto-invested in $planName',
-                });
-              } else if (type == 'coupon') {
-                final String code = (reward['couponCode'] ?? _config!['couponCode'] ?? 'STAR50').toString();
-                final String title = (reward['couponTitle'] ?? _config!['couponTitle'] ?? 'Special Bonus Coupon').toString();
-                _prizeClaims.insert(0, {
-                  'id': 'CPN$now',
-                  'kind': 'coupon',
-                  'prizeLabel': 'Coupon: $code',
-                  'couponCode': code,
-                  'couponTitle': title,
-                  'status': 'approved',
-                });
-              } else if (type == 'none') {
-                // Better Luck Next Time - no payout
-              } else {
-                _prizeClaims.insert(0, {
-                  'id': 'PRZ$now',
-                  'prizeLabel': reward['label'],
-                  'address': addressCtrl.text.trim().isEmpty ? 'Demo Address' : addressCtrl.text.trim(),
-                  'status': 'pending',
-                });
-              }
-              _syncDemoSpinTimer();
-            });
-            if (type == 'mystery_box') {
-              _snack('Mystery Box amount Fixed Interest investment mein add ho gaya!');
-            } else if (type == 'none') {
-              _snack('Agli spin mein zaroor jeetenge!');
-            } else {
-              _snack('Reward Claim Ho Gaya!');
-            }
+          if (isPhysical && _user?['pendingReward'] != null) {
+            await _commitClaim(reward, addressCtrl.text, showToast: false);
+          }
+        },
+        onSpinAgain: () async {
+          Navigator.pop(ctx);
+          if (isPhysical && _user?['pendingReward'] != null) {
+            await _commitClaim(reward, addressCtrl.text, showToast: true);
+          }
+          if (!mounted) return;
+          final int total = ((_user?['freeSpins'] as num?)?.toInt() ?? 0) + ((_user?['paidSpins'] as num?)?.toInt() ?? 0);
+          if (total > 0) {
+            _spinWheel();
           } else {
-            final res = await http.post(
-              Uri.parse('${widget.serverUrl}/api/spin/claim'),
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({
-                'userId': widget.userId,
-                'address': addressCtrl.text.trim(),
-              }),
-            );
-            final d = jsonDecode(res.body);
-            _snack(d['ok'] == true
-                ? (type == 'none' ? 'Agli baar zaroor jeetenge!' : 'Reward Claim Ho Gaya!')
-                : (d['message'] ?? 'Error'));
-            _fetchState();
+            _snack('Spins khatam! 24h timer check karein ya neeche se extra spins buy karein.');
+          }
+        },
+        onSecondaryAction: () async {
+          Navigator.pop(ctx);
+          if (isPhysical) {
+            await _commitClaim(reward, addressCtrl.text, showToast: true);
+            return;
+          }
+          if (type == 'cash') {
+            setState(() => _tabIndex = 2);
+          } else if (type == 'mystery_box') {
+            setState(() => _tabIndex = 1);
+          } else if (type == 'coupon') {
+            final String code = (reward['couponCode'] ?? _config?['couponCode'] ?? 'STAR50').toString();
+            Clipboard.setData(ClipboardData(text: code));
+            _snack('Coupon "$code" copy ho gaya!');
+            setState(() => _tabIndex = 2);
+          } else if (type == 'none') {
+            setState(() => _tabIndex = 2);
           }
         },
       ),
@@ -4154,38 +4208,47 @@ class _RewardCelebrationDialog extends StatefulWidget {
   final Map<String, dynamic> config;
   final TextEditingController addressCtrl;
   final void Function(String code) onCopyCoupon;
-  final VoidCallback onClaim;
+  final VoidCallback onClose;
+  final VoidCallback onSpinAgain;
+  final VoidCallback onSecondaryAction;
 
   const _RewardCelebrationDialog({
     required this.reward,
     required this.config,
     required this.addressCtrl,
     required this.onCopyCoupon,
-    required this.onClaim,
+    required this.onClose,
+    required this.onSpinAgain,
+    required this.onSecondaryAction,
   });
 
   @override
   State<_RewardCelebrationDialog> createState() => _RewardCelebrationDialogState();
 }
 
-class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
+class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with TickerProviderStateMixin {
+  late AnimationController _loopCtrl;
+  late AnimationController _entryCtrl;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400))..repeat();
+    _loopCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 3000))..repeat();
+    _entryCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..forward();
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _loopCtrl.dispose();
+    _entryCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final String type = (widget.reward['type'] ?? 'cash').toString();
+    final String iconType = (widget.reward['icon'] ?? '').toString();
+    final String label = (widget.reward['label'] ?? '').toString();
     final bool isNone = type == 'none';
     final bool isCash = type == 'cash';
     final bool isFreeSpin = type == 'free_spin';
@@ -4193,193 +4256,1008 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
     final bool isCoupon = type == 'coupon';
     final bool isPhysical = !isNone && !isCash && !isFreeSpin && !isMysteryBox && !isCoupon;
 
+    final num cashVal = widget.reward['value'] ?? 0;
+    final int freeSpinVal = (widget.reward['value'] as num?)?.toInt() ?? 1;
     final num mysteryAmt = widget.reward['mysteryAmount'] ?? widget.config['mysteryBoxAmount'] ?? 50;
-    final String mysteryPlan = (widget.reward['mysteryPlanName'] ?? 'Fixed Interest Plan').toString();
+    final String mysteryPlan = (widget.reward['mysteryPlanName'] ?? 'Weekly Fixed Plan').toString();
     final String couponCode = (widget.reward['couponCode'] ?? widget.config['couponCode'] ?? 'STAR50').toString();
     final String couponTitle = (widget.reward['couponTitle'] ?? widget.config['couponTitle'] ?? 'Special Bonus Coupon').toString();
     final String couponDesc = (widget.reward['couponDescription'] ?? widget.config['couponDescription'] ?? '').toString();
 
-    IconData badgeIcon = Icons.emoji_events_rounded;
-    if (isNone) badgeIcon = Icons.refresh_rounded;
-    if (isMysteryBox) badgeIcon = Icons.card_giftcard_rounded;
-    if (isCoupon) badgeIcon = Icons.confirmation_number_rounded;
-    if (isFreeSpin) badgeIcon = Icons.autorenew_rounded;
+    String displayName = label;
+    if (iconType == 'mobile' && label.toLowerCase() == 'mobile') {
+      displayName = 'Smartphone';
+    }
+
+    String headlineText;
+    String subtitleText;
+    if (isCash) {
+      headlineText = 'Shandaar! Aapne $label jeeta hai!';
+      subtitleText = 'Ye reward aapke wallet me add kar diya gaya hai.';
+    } else if (isFreeSpin) {
+      headlineText = 'Badhai Ho! Aapko +$freeSpinVal Free Spin mila hai!';
+      subtitleText = 'Ye spin aapke account me add kar diya gaya hai.';
+    } else if (isMysteryBox) {
+      headlineText = 'Shandaar! Mystery Box me ₹$mysteryAmt nikla!';
+      subtitleText = 'Ye seedha Fixed Interest ($mysteryPlan) me invest ho gaya hai.';
+    } else if (isCoupon) {
+      headlineText = 'Coupon Jeeta: $couponCode';
+      subtitleText = couponDesc.isNotEmpty ? '$couponTitle • $couponDesc' : couponTitle;
+    } else if (isNone) {
+      headlineText = 'Is baar luck nahi chala!';
+      subtitleText = 'Koi baat nahi, agli spin me bada prize jeetne ka chance hai.';
+    } else if (iconType == 'car' || iconType == 'bike') {
+      headlineText = 'Badhai Ho! Aapne $displayName jeeti hai!';
+      subtitleText = 'Apna delivery address dalein, hamari team jald contact karegi.';
+    } else {
+      headlineText = 'Badhai Ho! Aapne $displayName jeeta hai!';
+      subtitleText = 'Apna delivery address submit karke prize claim karein.';
+    }
+
+    String rightBtnLabel = 'Check Wallet';
+    IconData rightBtnIcon = Icons.account_balance_wallet_rounded;
+    bool rightBtnGold = false;
+    if (isFreeSpin) {
+      rightBtnLabel = 'Check Spins';
+      rightBtnIcon = Icons.toll_rounded;
+    } else if (isMysteryBox) {
+      rightBtnLabel = 'Check FD Plan';
+      rightBtnIcon = Icons.trending_up_rounded;
+    } else if (isCoupon) {
+      rightBtnLabel = 'Copy Coupon';
+      rightBtnIcon = Icons.copy_rounded;
+    } else if (isPhysical) {
+      rightBtnLabel = 'Claim Prize';
+      rightBtnIcon = Icons.card_giftcard_rounded;
+      rightBtnGold = true;
+    } else if (isNone) {
+      rightBtnLabel = 'Check Wallet';
+      rightBtnIcon = Icons.account_balance_wallet_rounded;
+    }
+
+    final bool openGiftCash = isCash && (cashVal >= 100);
 
     return Dialog(
       backgroundColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [AppColors.creamTop, AppColors.creamMid],
-          ),
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: AppColors.gold, width: 2.5),
-          boxShadow: const [
-            BoxShadow(color: Color(0x660A1833), blurRadius: 24, offset: Offset(0, 10)),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              isNone ? 'KOSHISH JARI RAKHEIN!' : 'BADHAI HO! AAP JEETE HAIN',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w900,
-                color: AppColors.navyDark,
-                letterSpacing: 0.4,
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: 112,
-              height: 112,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  AnimatedBuilder(
-                    animation: _ctrl,
-                    builder: (_, __) => Transform.rotate(
-                      angle: _ctrl.value * 2 * pi,
-                      child: CustomPaint(
-                        size: const Size(112, 112),
-                        painter: _SunburstPainter(),
-                      ),
-                    ),
-                  ),
-                  Container(
-                    width: 72,
-                    height: 72,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]),
-                      border: Border.all(color: AppColors.gold, width: 2.5),
-                    ),
-                    child: Icon(badgeIcon, size: 40, color: AppColors.goldBright),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              isNone ? 'Better Luck Next Time' : widget.reward['label'].toString(),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: isNone ? 22 : 30,
-                fontWeight: FontWeight.w900,
-                color: isNone ? AppColors.navy : AppColors.emerald,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (isCash)
-              Text(
-                'Claim karte hi ₹${widget.reward['value']} aapke wallet mein add ho jayega.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
-              )
-            else if (isFreeSpin)
-              Text(
-                'Claim karte hi +${widget.reward['value'] ?? 1} Free Spin aapke account mein add ho jayega.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
-              )
-            else if (isMysteryBox)
-              Text(
-                'Mystery Box mein ₹$mysteryAmt nikla hai! Claim karte hi yeh seedha aapke Fixed Interest ($mysteryPlan) investment mein chala jayega.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textMuted, fontSize: 13.5),
-              )
-            else if (isCoupon) ...[
-              Text(
-                couponTitle,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.textDark, fontWeight: FontWeight.w800, fontSize: 15),
-              ),
-              const SizedBox(height: 10),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ScaleTransition(
+        scale: CurvedAnimation(parent: _entryCtrl, curve: Curves.easeOutBack),
+        child: FadeTransition(
+          opacity: CurvedAnimation(parent: _entryCtrl, curve: Curves.easeOut),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              // Main Luxury Cream & Gold Card
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                margin: const EdgeInsets.only(top: 19),
                 decoration: BoxDecoration(
-                  color: AppColors.navyDark,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.gold, width: 1.8),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      couponCode,
-                      style: const TextStyle(
-                        color: AppColors.goldBright,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 18,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    GestureDetector(
-                      onTap: () => widget.onCopyCoupon(couponCode),
-                      child: const Icon(Icons.copy_rounded, color: Colors.white, size: 20),
-                    ),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFFFFDF7), Color(0xFFFAF0DA)],
+                  ),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: AppColors.gold, width: 2.5),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x73061229), blurRadius: 28, offset: Offset(0, 12)),
                   ],
                 ),
-              ),
-              if (couponDesc.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  couponDesc,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppColors.textMuted, fontSize: 12.5),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Stack(
+                    children: [
+                      // Corner mandala filigree
+                      const Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(painter: _PopupCornerMandalaPainter()),
+                        ),
+                      ),
+                      // Close button top-right
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: GestureDetector(
+                          onTap: widget.onClose,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: AppColors.navyDark, width: 1.5),
+                              boxShadow: const [
+                                BoxShadow(color: Color(0x18000000), blurRadius: 4, offset: Offset(0, 2)),
+                              ],
+                            ),
+                            child: const Icon(Icons.close_rounded, color: AppColors.navyDark, size: 17),
+                          ),
+                        ),
+                      ),
+                      // Card Content
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 24, 14, 16),
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Laurel Wreaths + Congratulations!
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const CustomPaint(
+                                    size: Size(24, 34),
+                                    painter: _PopupLaurelPainter(flipRight: false),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        isNone ? 'Keep Trying!' : 'Congratulations!',
+                                        style: const TextStyle(
+                                          fontFamily: 'serif',
+                                          fontSize: 25,
+                                          fontWeight: FontWeight.w900,
+                                          fontStyle: FontStyle.italic,
+                                          color: AppColors.navyDark,
+                                          letterSpacing: 0.2,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const CustomPaint(
+                                    size: Size(24, 34),
+                                    painter: _PopupLaurelPainter(flipRight: true),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+
+                              // Swallowtail Navy Ribbon ("You Won")
+                              CustomPaint(
+                                size: const Size(156, 30),
+                                painter: _RibbonBannerPainter(
+                                  text: isNone ? 'Next Time' : 'You Won',
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+
+                              // Centerpiece Animated Sunburst + Floating Confetti + Hero Prize Art
+                              SizedBox(
+                                width: 250,
+                                height: 146,
+                                child: AnimatedBuilder(
+                                  animation: _loopCtrl,
+                                  builder: (_, __) {
+                                    final double t = _loopCtrl.value;
+                                    final double bob = sin(t * 2 * pi) * 3.0;
+                                    return Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        Transform.rotate(
+                                          angle: t * 2 * pi,
+                                          child: CustomPaint(
+                                            size: const Size(138, 138),
+                                            painter: _SunburstPainter(),
+                                          ),
+                                        ),
+                                        Positioned.fill(
+                                          child: CustomPaint(
+                                            painter: _FloatingConfettiPainter(phase: t),
+                                          ),
+                                        ),
+                                        Transform.translate(
+                                          offset: Offset(0, bob),
+                                          child: CustomPaint(
+                                            size: const Size(220, 136),
+                                            painter: _PopupHeroArtPainter(
+                                              type: type,
+                                              iconType: iconType,
+                                              plaqueText: isMysteryBox
+                                                  ? '₹$mysteryAmt'
+                                                  : (isCoupon ? couponCode : (isFreeSpin ? '+$freeSpinVal' : displayName)),
+                                              openGiftCash: openGiftCash,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+
+                              // Status Icon + Headline
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    isNone ? Icons.info_rounded : Icons.check_circle_rounded,
+                                    color: isNone ? AppColors.navy : const Color(0xFF16A34A),
+                                    size: 19,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      headlineText,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textDark,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                subtitleText,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 11.5,
+                                  height: 1.3,
+                                ),
+                              ),
+
+                              if (isCoupon) ...[
+                                const SizedBox(height: 8),
+                                GestureDetector(
+                                  onTap: () => widget.onCopyCoupon(couponCode),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.navyDark,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: AppColors.gold, width: 1.4),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          couponCode,
+                                          style: const TextStyle(
+                                            color: AppColors.goldBright,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 15,
+                                            letterSpacing: 1.1,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        const Icon(Icons.copy_rounded, color: Colors.white, size: 16),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+
+                              if (isPhysical) ...[
+                                const SizedBox(height: 10),
+                                TextField(
+                                  controller: widget.addressCtrl,
+                                  style: const TextStyle(color: AppColors.textDark, fontSize: 13),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Full Delivery Address & Pincode',
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  ),
+                                ),
+                              ],
+
+                              const SizedBox(height: 14),
+
+                              // Dual Action Pill Buttons: [Spin Again] [Right Action]
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: BouncyTap(
+                                      onTap: widget.onSpinAgain,
+                                      child: Container(
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(24),
+                                          border: Border.all(color: AppColors.navyDark, width: 1.6),
+                                          boxShadow: const [
+                                            BoxShadow(color: Color(0x16000000), blurRadius: 6, offset: Offset(0, 3)),
+                                          ],
+                                        ),
+                                        child: const Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Icon(Icons.refresh_rounded, color: AppColors.navyDark, size: 19),
+                                            SizedBox(width: 5),
+                                            Flexible(
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  'Spin Again',
+                                                  style: TextStyle(
+                                                    color: AppColors.navyDark,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: BouncyTap(
+                                      onTap: widget.onSecondaryAction,
+                                      child: Container(
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          gradient: rightBtnGold
+                                              ? const LinearGradient(
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                  colors: [AppColors.goldBright, AppColors.gold],
+                                                )
+                                              : const LinearGradient(
+                                                  begin: Alignment.topCenter,
+                                                  end: Alignment.bottomCenter,
+                                                  colors: [AppColors.navyLight, AppColors.navyDark],
+                                                ),
+                                          borderRadius: BorderRadius.circular(24),
+                                          border: Border.all(
+                                            color: rightBtnGold ? AppColors.goldDark : AppColors.gold,
+                                            width: 1.8,
+                                          ),
+                                          boxShadow: const [
+                                            BoxShadow(color: Color(0x280A1833), blurRadius: 8, offset: Offset(0, 3)),
+                                          ],
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              rightBtnIcon,
+                                              color: rightBtnGold ? AppColors.navyDark : AppColors.goldBright,
+                                              size: 18,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Flexible(
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  rightBtnLabel,
+                                                  style: TextStyle(
+                                                    color: rightBtnGold ? AppColors.navyDark : Colors.white,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ] else if (isNone)
-              const Text(
-                'Is baar luck nahi chala, agli spin mein bada prize jeetne ka chance hai!',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textMuted, fontSize: 13.5),
-              )
-            else ...[
-              const Text(
-                'Apna delivery address dalein taaki admin prize bhej sake.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.textMuted, fontSize: 13.5),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: widget.addressCtrl,
-                style: const TextStyle(color: AppColors.textDark),
-                decoration: const InputDecoration(labelText: 'Full Address & Pincode'),
+
+              // Top Shield / Pentagon Star Emblem overlapping border
+              const Positioned(
+                top: 0,
+                child: CustomPaint(
+                  size: Size(42, 44),
+                  painter: _PopupShieldStarPainter(),
+                ),
               ),
             ],
-            const SizedBox(height: 18),
-            BouncyTap(
-              onTap: widget.onClaim,
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]),
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: AppColors.gold, width: 2),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  isNone
-                      ? 'OK'
-                      : (isMysteryBox ? 'INVEST IN FIXED PLAN' : (isPhysical ? 'CLAIM PRIZE' : 'CLAIM NOW')),
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5, letterSpacing: 0.7),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _PopupShieldStarPainter extends CustomPainter {
+  const _PopupShieldStarPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = Path()
+      ..moveTo(w * 0.50, h * 0.04)
+      ..lineTo(w * 0.94, h * 0.25)
+      ..lineTo(w * 0.84, h * 0.72)
+      ..lineTo(w * 0.50, h * 0.96)
+      ..lineTo(w * 0.16, h * 0.72)
+      ..lineTo(w * 0.06, h * 0.25)
+      ..close();
+
+    canvas.drawShadow(path, Colors.black, 5, false);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.navyLight, AppColors.navyDark],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [AppColors.goldBright, AppColors.gold, AppColors.goldDark],
+        ).createShader(Offset.zero & size)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    canvas.drawPath(
+      _buildStarPath(Offset(w * 0.50, h * 0.50), w * 0.23, w * 0.10, -pi / 2),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.goldBright, AppColors.gold],
+        ).createShader(Offset.zero & size),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PopupCornerMandalaPainter extends CustomPainter {
+  const _PopupCornerMandalaPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    _drawCorner(canvas, Offset.zero);
+    canvas.save();
+    canvas.translate(size.width, size.height);
+    canvas.rotate(pi);
+    _drawCorner(canvas, Offset.zero);
+    canvas.restore();
+  }
+
+  void _drawCorner(Canvas canvas, Offset origin) {
+    final fill = Paint()..color = const Color(0xFF102347);
+    final cornerPath = Path()
+      ..moveTo(origin.dx, origin.dy)
+      ..lineTo(origin.dx + 42, origin.dy)
+      ..quadraticBezierTo(origin.dx + 22, origin.dy + 22, origin.dx, origin.dy + 42)
+      ..close();
+    canvas.drawPath(cornerPath, fill);
+
+    final ringPaint = Paint()
+      ..color = const Color(0x88F3C043)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0;
+    for (final r in [16.0, 26.0, 36.0, 46.0]) {
+      canvas.drawArc(Rect.fromCircle(center: origin, radius: r), 0, pi / 2, false, ringPaint);
+    }
+    for (int i = 1; i <= 5; i++) {
+      final double a = i * (pi / 2) / 6;
+      canvas.drawLine(origin, Offset(origin.dx + 46 * cos(a), origin.dy + 46 * sin(a)), ringPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _PopupLaurelPainter extends CustomPainter {
+  final bool flipRight;
+  const _PopupLaurelPainter({required this.flipRight});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    canvas.save();
+    if (flipRight) {
+      canvas.translate(w, 0);
+      canvas.scale(-1, 1);
+    }
+    final stemPaint = Paint()
+      ..color = AppColors.goldDark
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    final stem = Path()
+      ..moveTo(w * 0.85, h * 0.92)
+      ..quadraticBezierTo(w * 0.25, h * 0.58, w * 0.42, h * 0.08);
+    canvas.drawPath(stem, stemPaint);
+
+    final leafPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [AppColors.goldBright, AppColors.goldDark],
+      ).createShader(Offset.zero & size);
+
+    for (int i = 0; i < 6; i++) {
+      final double t = i / 5.0;
+      final double px = w * (0.78 - t * 0.36);
+      final double py = h * (0.88 - t * 0.72);
+      for (final side in [-1.0, 1.0]) {
+        canvas.save();
+        canvas.translate(px + side * 3.5, py);
+        canvas.rotate(-0.4 + side * 0.65);
+        canvas.drawOval(Rect.fromCenter(center: Offset.zero, width: 4.5, height: 8.0), leafPaint);
+        canvas.restore();
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _PopupLaurelPainter oldDelegate) => oldDelegate.flipRight != flipRight;
+}
+
+class _RibbonBannerPainter extends CustomPainter {
+  final String text;
+  const _RibbonBannerPainter({required this.text});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final ribbon = Path()
+      ..moveTo(4, h * 0.18)
+      ..quadraticBezierTo(w * 0.5, 0, w - 4, h * 0.18)
+      ..lineTo(w - 14, h * 0.52)
+      ..lineTo(w - 2, h * 0.88)
+      ..quadraticBezierTo(w * 0.5, h * 0.72, 2, h * 0.88)
+      ..lineTo(14, h * 0.52)
+      ..close();
+
+    canvas.drawShadow(ribbon, Colors.black, 4, false);
+    canvas.drawPath(
+      ribbon,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.navyLight, AppColors.navyDark],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      ribbon,
+      Paint()
+        ..color = AppColors.gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w800,
+          fontSize: 13.5,
+          letterSpacing: 0.4,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset((w - tp.width) / 2, (h - tp.height) / 2 - 1));
+  }
+
+  @override
+  bool shouldRepaint(covariant _RibbonBannerPainter oldDelegate) => oldDelegate.text != text;
+}
+
+class _FloatingConfettiPainter extends CustomPainter {
+  final double phase;
+  const _FloatingConfettiPainter({required this.phase});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final items = [
+      (x: 0.12, y: 0.25, c: const Color(0xFFEF4444), rot: 0.4, w: 9.0, h: 4.0),
+      (x: 0.18, y: 0.58, c: AppColors.navy, rot: -0.5, w: 8.0, h: 4.0),
+      (x: 0.10, y: 0.76, c: AppColors.gold, rot: 0.8, w: 7.0, h: 3.5),
+      (x: 0.86, y: 0.22, c: AppColors.gold, rot: -0.6, w: 9.0, h: 4.0),
+      (x: 0.82, y: 0.52, c: const Color(0xFF2563EB), rot: 0.5, w: 8.0, h: 4.0),
+      (x: 0.89, y: 0.78, c: const Color(0xFFEF4444), rot: -0.3, w: 7.5, h: 3.5),
+      (x: 0.24, y: 0.14, c: AppColors.goldBright, rot: 0.0, w: 5.0, h: 5.0),
+      (x: 0.76, y: 0.12, c: AppColors.goldBright, rot: 0.0, w: 5.0, h: 5.0),
+    ];
+
+    for (int i = 0; i < items.length; i++) {
+      final it = items[i];
+      final double dy = sin(phase * 2 * pi + i * 1.1) * 4.5;
+      canvas.save();
+      canvas.translate(w * it.x, h * it.y + dy);
+      canvas.rotate(it.rot + sin(phase * 2 * pi + i) * 0.2);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: it.w, height: it.h), const Radius.circular(1.5)),
+        Paint()..color = it.c,
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FloatingConfettiPainter oldDelegate) => oldDelegate.phase != phase;
+}
+
+class _PopupHeroArtPainter extends CustomPainter {
+  final String type;
+  final String iconType;
+  final String plaqueText;
+  final bool openGiftCash;
+
+  const _PopupHeroArtPainter({
+    required this.type,
+    required this.iconType,
+    required this.plaqueText,
+    required this.openGiftCash,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+
+    if (type == 'free_spin' || type == 'coupon') {
+      _drawTicketHero(canvas, Offset(cx, cy), type == 'free_spin');
+      return;
+    }
+
+    if (type == 'mystery_box' || openGiftCash) {
+      _drawOpenGiftBoxHero(canvas, Offset(cx, cy + 4));
+      return;
+    }
+
+    if (type == 'cash') {
+      _drawBigCoinStackHero(canvas, Offset(cx, cy - 12));
+      _drawHexPlaque(canvas, Offset(cx, cy + 36), plaqueText);
+      return;
+    }
+
+    if (type == 'none') {
+      _drawCloverHero(canvas, Offset(cx, cy - 12));
+      _drawHexPlaque(canvas, Offset(cx, cy + 36), 'Better Luck');
+      return;
+    }
+
+    // Physical item on golden podium with side mini gifts / VIP posts
+    _drawGoldPodium(canvas, Offset(cx, cy + 16), iconType == 'car' || iconType == 'bike');
+    canvas.save();
+    canvas.translate(cx, cy - 12);
+    canvas.scale(1.38, 1.38);
+    _drawPhysicalArt(canvas, iconType);
+    canvas.restore();
+    _drawHexPlaque(canvas, Offset(cx, cy + 38), plaqueText);
+  }
+
+  void _drawBigCoinStackHero(Canvas canvas, Offset center) {
+    final offsets = [
+      (dx: -24.0, baseY: 16.0, count: 3),
+      (dx: 24.0, baseY: 16.0, count: 4),
+      (dx: 0.0, baseY: 12.0, count: 6),
+    ];
+    for (final col in offsets) {
+      for (int i = 0; i < col.count; i++) {
+        final double y = center.dy + col.baseY - i * 6.0;
+        final double x = center.dx + col.dx;
+        final edge = Rect.fromCenter(center: Offset(x, y + 3), width: 32, height: 12);
+        canvas.drawOval(edge, Paint()..color = const Color(0xFFB4730A));
+        final top = Rect.fromCenter(center: Offset(x, y), width: 32, height: 12);
+        canvas.drawOval(
+          top,
+          Paint()
+            ..shader = const LinearGradient(
+              colors: [Color(0xFFFFF5B5), Color(0xFFF5C443), Color(0xFFD9951C)],
+            ).createShader(top),
+        );
+        canvas.drawOval(
+          top,
+          Paint()
+            ..color = const Color(0xFF9E6207)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.9,
+        );
+      }
+    }
+    // Front upright ₹ coin medallion
+    final frontCenter = Offset(center.dx, center.dy + 12);
+    canvas.drawCircle(frontCenter, 15.5, Paint()..color = const Color(0xFFB4730A));
+    canvas.drawCircle(
+      frontCenter,
+      14,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFFF7BF), Color(0xFFF3C043), Color(0xFFD59017)],
+        ).createShader(Rect.fromCircle(center: frontCenter, radius: 14)),
+    );
+    final tp = TextPainter(
+      text: const TextSpan(
+        text: '₹',
+        style: TextStyle(color: Color(0xFF8C5305), fontSize: 16, fontWeight: FontWeight.w900),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(frontCenter.dx - tp.width / 2, frontCenter.dy - tp.height / 2));
+  }
+
+  void _drawOpenGiftBoxHero(Canvas canvas, Offset center) {
+    // Shadow
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + 34), width: 112, height: 18),
+      Paint()..color = const Color(0x28000000),
+    );
+    // Open tilted lid at top-left
+    canvas.save();
+    canvas.translate(center.dx - 4, center.dy - 26);
+    canvas.rotate(-0.20);
+    final lidRect = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 92, height: 22), const Radius.circular(6));
+    canvas.drawRRect(
+      lidRect,
+      Paint()
+        ..shader = const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]).createShader(lidRect.outerRect),
+    );
+    canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: 16, height: 22), Paint()..color = AppColors.gold);
+    // Gold bow
+    for (final s in [-1.0, 1.0]) {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(s * 12, -14), width: 22, height: 13),
+        Paint()
+          ..color = AppColors.goldBright
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.5,
+      );
+    }
+    canvas.restore();
+
+    // Glowing golden ticket popping out
+    canvas.save();
+    canvas.translate(center.dx + 4, center.dy - 2);
+    canvas.rotate(-0.04);
+    final tRect = Rect.fromCenter(center: Offset.zero, width: 102, height: 46);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(tRect, const Radius.circular(8)),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFFF4B8), Color(0xFFF6C648), Color(0xFFE0A422)],
+        ).createShader(tRect),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(tRect, const Radius.circular(8)),
+      Paint()
+        ..color = AppColors.goldDark
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    final tp = TextPainter(
+      text: TextSpan(
+        text: plaqueText,
+        style: const TextStyle(color: AppColors.navyDark, fontWeight: FontWeight.w900, fontSize: 22),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+    canvas.restore();
+
+    // Box bottom front
+    final boxRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + 19), width: 92, height: 30),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(
+      boxRect,
+      Paint()
+        ..shader = const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]).createShader(boxRect.outerRect),
+    );
+    canvas.drawRect(Rect.fromCenter(center: Offset(center.dx, center.dy + 19), width: 16, height: 30), Paint()..color = AppColors.gold);
+  }
+
+  void _drawTicketHero(Canvas canvas, Offset center, bool isFreeSpin) {
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(-0.08);
+
+    final rect = Rect.fromCenter(center: Offset.zero, width: 152, height: 76);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect.shift(const Offset(0, 6)), const Radius.circular(12)),
+      Paint()..color = const Color(0x36000000),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(12)),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isFreeSpin
+              ? const [Color(0xFF6D28D9), Color(0xFF3B0764)]
+              : const [AppColors.navyLight, AppColors.navyDark],
+        ).createShader(rect),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(12)),
+      Paint()
+        ..color = AppColors.goldBright
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4,
+    );
+
+    // Side notches
+    for (final sx in [-76.0, 76.0]) {
+      canvas.drawCircle(Offset(sx, 0), 7, Paint()..color = const Color(0xFFFCF4E2));
+    }
+
+    // Left gold wheel/star emblem
+    final wheelPos = const Offset(-42, 0);
+    canvas.drawCircle(
+      wheelPos,
+      20,
+      Paint()
+        ..color = AppColors.goldBright
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5,
+    );
+    for (int i = 0; i < 6; i++) {
+      final a = i * pi / 3;
+      canvas.drawLine(wheelPos, Offset(wheelPos.dx + 20 * cos(a), wheelPos.dy + 20 * sin(a)),
+          Paint()..color = AppColors.gold..strokeWidth = 1.8);
+    }
+    canvas.drawCircle(wheelPos, 6, Paint()..color = AppColors.goldBright);
+
+    // Right text
+    final tp = TextPainter(
+      text: TextSpan(
+        text: isFreeSpin ? '$plaqueText\nFREE SPIN' : 'COUPON\n$plaqueText',
+        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16.5, height: 1.1),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 86);
+    tp.paint(canvas, Offset(24 - tp.width / 2, -tp.height / 2));
+
+    canvas.restore();
+  }
+
+  void _drawGoldPodium(Canvas canvas, Offset center, bool vipPosts) {
+    final podiumRect = Rect.fromCenter(center: center, width: 130, height: 26);
+    canvas.drawOval(podiumRect.shift(const Offset(0, 4)), Paint()..color = const Color(0xFFD99A26));
+    canvas.drawOval(
+      podiumRect,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFFFFF3B0), Color(0xFFF3C043), Color(0xFFE0A422)],
+        ).createShader(podiumRect),
+    );
+    if (vipPosts) {
+      final postP = Paint()..color = AppColors.goldDark..strokeWidth = 2.5;
+      final ropeP = Paint()..color = const Color(0xFFDC2626)..style = PaintingStyle.stroke..strokeWidth = 2.0;
+      for (final sx in [-1.0, 1.0]) {
+        final x1 = center.dx + sx * 68;
+        final x2 = center.dx + sx * 52;
+        canvas.drawLine(Offset(x1, center.dy - 22), Offset(x1, center.dy + 4), postP);
+        canvas.drawCircle(Offset(x1, center.dy - 24), 3, Paint()..color = AppColors.goldBright);
+        canvas.drawLine(Offset(x2, center.dy - 16), Offset(x2, center.dy + 6), postP);
+        canvas.drawCircle(Offset(x2, center.dy - 18), 3, Paint()..color = AppColors.goldBright);
+        canvas.drawPath(
+          Path()
+            ..moveTo(x1, center.dy - 18)
+            ..quadraticBezierTo((x1 + x2) / 2, center.dy - 8, x2, center.dy - 12),
+          ropeP,
+        );
+      }
+    } else {
+      // Two mini navy-gold gift boxes on either side
+      for (final sx in [-1.0, 1.0]) {
+        final gx = center.dx + sx * 64;
+        final gy = center.dy - 4;
+        final bRect = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(gx, gy), width: 22, height: 18), const Radius.circular(3));
+        canvas.drawRRect(bRect, Paint()..color = AppColors.navy);
+        canvas.drawRect(Rect.fromCenter(center: Offset(gx, gy), width: 4, height: 18), Paint()..color = AppColors.gold);
+        canvas.drawRect(Rect.fromCenter(center: Offset(gx, gy), width: 22, height: 4), Paint()..color = AppColors.gold);
+      }
+    }
+  }
+
+  void _drawPhysicalArt(Canvas canvas, String iconType) {
+    final wheelHelper = LuxuryWheelPainter(segments: const [], angle: 0, bulbPhase: 0, isSpinning: false);
+    if (iconType == 'mobile') {
+      wheelHelper._drawPhoneIcon(canvas, Offset.zero);
+    } else if (iconType == 'bike') {
+      wheelHelper._drawBikeIcon(canvas, Offset.zero);
+    } else if (iconType == 'car') {
+      wheelHelper._drawCarIcon(canvas, Offset.zero);
+    } else if (iconType == 'headphone') {
+      wheelHelper._drawHeadphoneIcon(canvas, Offset.zero);
+    } else if (iconType == 'laptop') {
+      wheelHelper._drawLaptopIcon(canvas, Offset.zero);
+    } else if (iconType == 'earbuds') {
+      wheelHelper._drawEarbudsIcon(canvas, Offset.zero);
+    } else if (iconType == 'smart_tv') {
+      wheelHelper._drawSmartTvIcon(canvas, Offset.zero);
+    } else {
+      wheelHelper._drawMysteryBoxIcon(canvas, Offset.zero);
+    }
+  }
+
+  void _drawCloverHero(Canvas canvas, Offset center) {
+    final cloverPaint = Paint()
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF38BDF8), Color(0xFF1D4ED8)],
+      ).createShader(Rect.fromCircle(center: center, radius: 24));
+    for (int k = 0; k < 4; k++) {
+      final a = pi / 4 + k * pi / 2;
+      canvas.drawCircle(Offset(center.dx + 10 * cos(a), center.dy + 10 * sin(a)), 10, cloverPaint);
+    }
+    canvas.drawCircle(center, 6, Paint()..color = AppColors.goldBright);
+  }
+
+  void _drawHexPlaque(Canvas canvas, Offset center, String text) {
+    const double pw = 136;
+    const double ph = 30;
+    final path = Path()
+      ..moveTo(center.dx - pw / 2, center.dy)
+      ..lineTo(center.dx - pw / 2 + 12, center.dy - ph / 2)
+      ..lineTo(center.dx + pw / 2 - 12, center.dy - ph / 2)
+      ..lineTo(center.dx + pw / 2, center.dy)
+      ..lineTo(center.dx + pw / 2 - 12, center.dy + ph / 2)
+      ..lineTo(center.dx - pw / 2 + 12, center.dy + ph / 2)
+      ..close();
+
+    canvas.drawShadow(path, Colors.black, 4, false);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.navyLight, AppColors.navyDark],
+        ).createShader(Rect.fromCenter(center: center, width: pw, height: ph)),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = AppColors.gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.8,
+    );
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: AppColors.goldBright,
+          fontWeight: FontWeight.w900,
+          fontSize: text.length > 10 ? 14 : 18,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: pw - 22);
+    tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+  }
+
+  @override
+  bool shouldRepaint(covariant _PopupHeroArtPainter oldDelegate) =>
+      oldDelegate.type != type || oldDelegate.iconType != iconType || oldDelegate.plaqueText != plaqueText;
 }
 
 class _SunburstPainter extends CustomPainter {
@@ -4387,7 +5265,7 @@ class _SunburstPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final r = size.width / 2;
-    final paint = Paint()..color = const Color(0x55F3C043);
+    final paint = Paint()..color = const Color(0x45F3C043);
     const int rays = 12;
     const double raySweep = pi / rays;
     for (int i = 0; i < rays; i++) {
