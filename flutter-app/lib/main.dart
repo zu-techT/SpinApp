@@ -48,14 +48,22 @@ class _BootScreenState extends State<BootScreen> {
 
   Future<void> _checkLogin() async {
     final prefs = await SharedPreferences.getInstance();
+    final isDemo = prefs.getBool('is_demo') ?? false;
     final serverUrl = prefs.getString('server_url') ?? '';
     final userId = prefs.getString('user_id') ?? '';
     if (!mounted) return;
-    if (serverUrl.isNotEmpty && userId.isNotEmpty) {
+    if (isDemo) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
-          builder: (_) => HomeShell(serverUrl: serverUrl, userId: userId),
+          builder: (_) => const HomeShell(serverUrl: 'demo', userId: '9876543210', isDemo: true),
+        ),
+      );
+    } else if (serverUrl.isNotEmpty && userId.isNotEmpty) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => HomeShell(serverUrl: serverUrl, userId: userId, isDemo: false),
         ),
       );
     } else {
@@ -108,14 +116,30 @@ class _LoginScreenState extends State<LoginScreen> {
     _urlCtrl.text = prefs.getString('server_url') ?? 'https://your-app.up.railway.app';
   }
 
+  Future<void> _enterDemoMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('is_demo', true);
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const HomeShell(serverUrl: 'demo', userId: '9876543210', isDemo: true),
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     String url = _urlCtrl.text.trim();
+    if (url.toLowerCase() == 'demo') {
+      await _enterDemoMode();
+      return;
+    }
     if (url.endsWith('/')) url = url.substring(0, url.length - 1);
     final phone = _phoneCtrl.text.trim();
     final pass = _passCtrl.text.trim();
 
     if (!url.startsWith('http') || phone.isEmpty || pass.isEmpty) {
-      _snack('Server URL, Phone aur Password sab bharein');
+      _snack('Live login ke liye URL, Phone aur Password bharein — ya neeche Demo Mode dabayein');
       return;
     }
 
@@ -133,20 +157,21 @@ class _LoginScreenState extends State<LoginScreen> {
       final data = jsonDecode(res.body);
       if (data['ok'] == true) {
         final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('is_demo', false);
         await prefs.setString('server_url', url);
         await prefs.setString('user_id', phone);
         if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
-            builder: (_) => HomeShell(serverUrl: url, userId: phone),
+            builder: (_) => HomeShell(serverUrl: url, userId: phone, isDemo: false),
           ),
         );
       } else {
         _snack(data['message'] ?? 'Login failed');
       }
     } catch (e) {
-      _snack('Server connect nahi hua: $e');
+      _snack('Server connect nahi hua. Pehle Demo Mode mein app test kar lein!');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -165,21 +190,48 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 30),
-              const Icon(Icons.casino, size: 72, color: Color(0xFFF59E0B)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 18),
+              const Icon(Icons.casino, size: 68, color: Color(0xFFF59E0B)),
+              const SizedBox(height: 10),
               const Text(
                 'SPIN & WIN PRO',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, letterSpacing: 1.2),
+                style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold, letterSpacing: 1.2),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               const Text(
                 'Daily Spin • Instant Wallet • Fixed Interest',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white70),
+                style: TextStyle(color: Colors.white70, fontSize: 13),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
+              // Instant Demo Mode Button
+              ElevatedButton.icon(
+                onPressed: _enterDemoMode,
+                icon: const Icon(Icons.play_circle_fill, size: 24),
+                label: const Text(
+                  'OFFLINE DEMO MODE (Bina Backend Test Karein)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF10B981),
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const Row(
+                children: [
+                  Expanded(child: Divider(color: Colors.white24)),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: Text('YA LIVE SERVER CONNECT KAREIN', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                  ),
+                  Expanded(child: Divider(color: Colors.white24)),
+                ],
+              ),
+              const SizedBox(height: 16),
               TextField(
                 controller: _urlCtrl,
                 decoration: const InputDecoration(
@@ -188,7 +240,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icon(Icons.cloud),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               TextField(
                 controller: _nameCtrl,
                 decoration: const InputDecoration(
@@ -197,7 +249,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icon(Icons.person),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               TextField(
                 controller: _phoneCtrl,
                 keyboardType: TextInputType.phone,
@@ -207,7 +259,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icon(Icons.phone_android),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               TextField(
                 controller: _passCtrl,
                 obscureText: true,
@@ -217,7 +269,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icon(Icons.lock),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 18),
               ElevatedButton(
                 onPressed: _loading ? null : _submit,
                 style: ElevatedButton.styleFrom(
@@ -240,7 +292,13 @@ class _LoginScreenState extends State<LoginScreen> {
 class HomeShell extends StatefulWidget {
   final String serverUrl;
   final String userId;
-  const HomeShell({super.key, required this.serverUrl, required this.userId});
+  final bool isDemo;
+  const HomeShell({
+    super.key,
+    required this.serverUrl,
+    required this.userId,
+    this.isDemo = false,
+  });
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -260,6 +318,12 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   final _wdrAmtCtrl = TextEditingController();
   final _upiCtrl = TextEditingController();
 
+  // Demo Admin Controllers
+  final _planNameCtrl = TextEditingController();
+  final _planDaysCtrl = TextEditingController();
+  final _planRateCtrl = TextEditingController();
+  final _spinRateCtrl = TextEditingController();
+
   late AnimationController _wheelCtrl;
   double _currentAngle = 0;
   bool _isSpinning = false;
@@ -267,8 +331,57 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
-    _wheelCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 4200));
-    _fetchState();
+    _wheelCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 4000));
+    if (widget.isDemo) {
+      _initDemoState();
+    } else {
+      _fetchState();
+    }
+  }
+
+  void _initDemoState() {
+    setState(() {
+      _user = {
+        'id': '9876543210',
+        'name': 'Demo Tester',
+        'phone': '9876543210',
+        'wallet': 500.0,
+        'freeSpins': 2,
+        'paidSpins': 3,
+        'pendingReward': null,
+        'blocked': false,
+      };
+      _config = {
+        'dailyFreeSpins': 1,
+        'spinPrice': 10,
+        'spinPacks': [1, 5, 10],
+        'minDeposit': 50,
+        'minWithdrawal': 100,
+        'upiId': 'demo-merchant@upi',
+        'qrImageUrl': '',
+        'wheelSegments': [
+          {'id': 1, 'label': '₹1', 'type': 'cash', 'value': 1, 'icon': 'coin_1', 'weight': 25, 'color': '#EF5350'},
+          {'id': 2, 'label': '₹5', 'type': 'cash', 'value': 5, 'icon': 'coin_5', 'weight': 20, 'color': '#26A69A'},
+          {'id': 3, 'label': '₹10', 'type': 'cash', 'value': 10, 'icon': 'coin_10', 'weight': 18, 'color': '#42A5F5'},
+          {'id': 4, 'label': '₹50', 'type': 'cash', 'value': 50, 'icon': 'coin_50', 'weight': 14, 'color': '#66BB6A'},
+          {'id': 5, 'label': '₹100', 'type': 'cash', 'value': 100, 'icon': 'coin_100', 'weight': 10, 'color': '#FFA726'},
+          {'id': 6, 'label': 'Mobile', 'type': 'item', 'value': 0, 'icon': 'mobile', 'weight': 6, 'color': '#AB47BC'},
+          {'id': 7, 'label': 'Bike', 'type': 'item', 'value': 0, 'icon': 'bike', 'weight': 4, 'color': '#5C6BC0'},
+          {'id': 8, 'label': 'Car', 'type': 'item', 'value': 0, 'icon': 'car', 'weight': 3, 'color': '#EC407A'},
+        ],
+        'fdPlans': [
+          {'id': 'plan_weekly', 'name': 'Weekly Fixed Plan', 'days': 7, 'interestPercent': 10, 'minAmount': 50, 'maxAmount': 50000, 'active': true},
+          {'id': 'plan_monthly', 'name': 'Monthly Booster Plan', 'days': 30, 'interestPercent': 50, 'minAmount': 100, 'maxAmount': 100000, 'active': true},
+        ],
+      };
+      _spinRateCtrl.text = '10';
+      _transactions = [
+        {'id': 'DEMO1', 'type': 'bonus', 'amount': 500, 'status': 'approved', 'note': 'Demo Testing Bonus'},
+      ];
+      _fds = [];
+      _prizeClaims = [];
+      _loading = false;
+    });
   }
 
   @override
@@ -278,10 +391,18 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     _utrCtrl.dispose();
     _wdrAmtCtrl.dispose();
     _upiCtrl.dispose();
+    _planNameCtrl.dispose();
+    _planDaysCtrl.dispose();
+    _planRateCtrl.dispose();
+    _spinRateCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _fetchState() async {
+    if (widget.isDemo) {
+      setState(() {});
+      return;
+    }
     try {
       final res = await http.get(
         Uri.parse('${widget.serverUrl}/api/user/state?userId=${widget.userId}'),
@@ -316,24 +437,64 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   }
 
   Future<void> _spinWheel() async {
-    if (_isSpinning || _config == null) return;
+    if (_isSpinning || _config == null || _user == null) return;
     setState(() => _isSpinning = true);
 
     try {
-      final res = await http.post(
-        Uri.parse('${widget.serverUrl}/api/spin/play'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'userId': widget.userId}),
-      );
-      final data = jsonDecode(res.body);
-      if (data['ok'] != true) {
-        setState(() => _isSpinning = false);
-        _snack(data['message'] ?? 'Cannot spin');
-        return;
+      int targetIdx = 0;
+      Map<String, dynamic> wonSeg;
+
+      if (widget.isDemo) {
+        if (_user!['pendingReward'] != null) {
+          setState(() => _isSpinning = false);
+          _showClaimDialog(_user!['pendingReward']);
+          return;
+        }
+        int free = (_user!['freeSpins'] as num).toInt();
+        int paid = (_user!['paidSpins'] as num).toInt();
+        if (free > 0) {
+          _user!['freeSpins'] = free - 1;
+        } else if (paid > 0) {
+          _user!['paidSpins'] = paid - 1;
+        } else {
+          setState(() => _isSpinning = false);
+          _snack('Spin khatam ho gaye! Neeche se extra spins buy karein.');
+          return;
+        }
+
+        final List segments = _config!['wheelSegments'];
+        double totalW = 0;
+        for (var s in segments) {
+          totalW += (s['weight'] as num).toDouble();
+        }
+        double r = Random().nextDouble() * (totalW > 0 ? totalW : segments.length);
+        for (int i = 0; i < segments.length; i++) {
+          double w = totalW > 0 ? (segments[i]['weight'] as num).toDouble() : 1;
+          if (r < w) {
+            targetIdx = i;
+            break;
+          }
+          r -= w;
+        }
+        wonSeg = Map<String, dynamic>.from(segments[targetIdx]);
+        _user!['pendingReward'] = wonSeg;
+      } else {
+        final res = await http.post(
+          Uri.parse('${widget.serverUrl}/api/spin/play'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'userId': widget.userId}),
+        );
+        final data = jsonDecode(res.body);
+        if (data['ok'] != true) {
+          setState(() => _isSpinning = false);
+          _snack(data['message'] ?? 'Cannot spin');
+          return;
+        }
+        targetIdx = data['segmentIndex'];
+        wonSeg = data['segment'];
+        _user = data['user'];
       }
 
-      final int targetIdx = data['segmentIndex'];
-      final Map<String, dynamic> wonSeg = data['segment'];
       final List segments = _config!['wheelSegments'];
       final double sweep = (2 * pi) / segments.length;
 
@@ -358,11 +519,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       await _wheelCtrl.forward();
       animation.removeListener(listener);
 
-      setState(() {
-        _isSpinning = false;
-        _user = data['user'];
-      });
-
+      setState(() => _isSpinning = false);
       _showClaimDialog(wonSeg);
     } catch (e) {
       setState(() => _isSpinning = false);
@@ -421,17 +578,42 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               ),
               onPressed: () async {
                 Navigator.pop(ctx);
-                final res = await http.post(
-                  Uri.parse('${widget.serverUrl}/api/spin/claim'),
-                  headers: {'Content-Type': 'application/json'},
-                  body: jsonEncode({
-                    'userId': widget.userId,
-                    'address': addressCtrl.text.trim(),
-                  }),
-                );
-                final d = jsonDecode(res.body);
-                _snack(d['ok'] == true ? 'Reward Claim Ho Gaya!' : (d['message'] ?? 'Error'));
-                _fetchState();
+                if (widget.isDemo) {
+                  setState(() {
+                    _user!['pendingReward'] = null;
+                    if (isCash) {
+                      final double amt = (reward['value'] as num).toDouble();
+                      _user!['wallet'] = (_user!['wallet'] as num).toDouble() + amt;
+                      _transactions.insert(0, {
+                        'id': 'TX${DateTime.now().millisecondsSinceEpoch}',
+                        'type': 'spin_win',
+                        'amount': amt,
+                        'status': 'approved',
+                        'note': 'Spin Win Claim: ${reward['label']}',
+                      });
+                    } else {
+                      _prizeClaims.insert(0, {
+                        'id': 'PRZ${DateTime.now().millisecondsSinceEpoch}',
+                        'prizeLabel': reward['label'],
+                        'address': addressCtrl.text.trim().isEmpty ? 'Demo Address' : addressCtrl.text.trim(),
+                        'status': 'pending',
+                      });
+                    }
+                  });
+                  _snack('Reward Claim Ho Gaya!');
+                } else {
+                  final res = await http.post(
+                    Uri.parse('${widget.serverUrl}/api/spin/claim'),
+                    headers: {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'userId': widget.userId,
+                      'address': addressCtrl.text.trim(),
+                    }),
+                  );
+                  final d = jsonDecode(res.body);
+                  _snack(d['ok'] == true ? 'Reward Claim Ho Gaya!' : (d['message'] ?? 'Error'));
+                  _fetchState();
+                }
               },
               child: const Text('CLAIM NOW', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             ),
@@ -442,6 +624,29 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   }
 
   Future<void> _buySpins(int count) async {
+    if (widget.isDemo) {
+      final double price = (_config!['spinPrice'] as num).toDouble();
+      final double cost = count * price;
+      final double wallet = (_user!['wallet'] as num).toDouble();
+      if (wallet < cost) {
+        _snack('Wallet mein ₹$cost chahiye! Demo Admin tab se balance add karein.');
+        return;
+      }
+      setState(() {
+        _user!['wallet'] = wallet - cost;
+        _user!['paidSpins'] = (_user!['paidSpins'] as num).toInt() + count;
+        _transactions.insert(0, {
+          'id': 'TX${DateTime.now().millisecondsSinceEpoch}',
+          'type': 'buy_spin',
+          'amount': -cost,
+          'status': 'approved',
+          'note': '$count Spins kharide (₹$price/spin)',
+        });
+      });
+      _snack('$count Spins kharid liye gaye!');
+      return;
+    }
+
     final res = await http.post(
       Uri.parse('${widget.serverUrl}/api/spin/buy'),
       headers: {'Content-Type': 'application/json'},
@@ -455,6 +660,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
   Future<void> _logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('user_id');
+    await prefs.setBool('is_demo', false);
     if (!mounted) return;
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
   }
@@ -466,8 +672,8 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
     }
 
     final double wallet = (_user!['wallet'] as num).toDouble();
-    final int freeSpins = _user!['freeSpins'] ?? 0;
-    final int paidSpins = _user!['paidSpins'] ?? 0;
+    final int freeSpins = (_user!['freeSpins'] as num).toInt();
+    final int paidSpins = (_user!['paidSpins'] as num).toInt();
 
     return Scaffold(
       appBar: AppBar(
@@ -475,7 +681,18 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_user!['name'], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            Row(
+              children: [
+                Text(_user!['name'], style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                if (widget.isDemo)
+                  Container(
+                    margin: const EdgeInsets.only(left: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(6)),
+                    child: const Text('DEMO', style: TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold)),
+                  ),
+              ],
+            ),
             Text('Spins: ${freeSpins + paidSpins} (Free: $freeSpins)', style: const TextStyle(fontSize: 11, color: Colors.amber)),
           ],
         ),
@@ -494,7 +711,6 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
               style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF34D399)),
             ),
           ),
-          IconButton(icon: const Icon(Icons.refresh), onPressed: _fetchState),
           IconButton(icon: const Icon(Icons.logout), onPressed: _logout),
         ],
       ),
@@ -504,17 +720,22 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
           _buildSpinTab(),
           _buildFdTab(),
           _buildWalletTab(),
+          if (widget.isDemo) _buildDemoAdminTab(),
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         currentIndex: _tabIndex,
         backgroundColor: const Color(0xFF1E293B),
         selectedItemColor: const Color(0xFFF59E0B),
+        unselectedItemColor: Colors.white60,
         onTap: (i) => setState(() => _tabIndex = i),
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.casino), label: 'Spin Wheel'),
-          BottomNavigationBarItem(icon: Icon(Icons.trending_up), label: 'Fixed Interest'),
-          BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Wallet'),
+        items: [
+          const BottomNavigationBarItem(icon: Icon(Icons.casino), label: 'Spin Wheel'),
+          const BottomNavigationBarItem(icon: Icon(Icons.trending_up), label: 'Fixed Interest'),
+          const BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet), label: 'Wallet'),
+          if (widget.isDemo)
+            const BottomNavigationBarItem(icon: Icon(Icons.admin_panel_settings), label: 'Demo Admin'),
         ],
       ),
     );
@@ -529,7 +750,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           const Icon(Icons.arrow_drop_down, size: 48, color: Color(0xFFF59E0B)),
           SizedBox(
             width: 310,
@@ -641,6 +862,47 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
           ...plans.map((plan) => FdPlanCard(
                 plan: plan,
                 onInvest: (amount) async {
+                  if (widget.isDemo) {
+                    final double minA = (plan['minAmount'] as num).toDouble();
+                    final double maxA = (plan['maxAmount'] as num).toDouble();
+                    final double wallet = (_user!['wallet'] as num).toDouble();
+                    if (amount < minA || amount > maxA) {
+                      _snack('Amount ₹$minA se ₹$maxA ke beech dalein');
+                      return;
+                    }
+                    if (wallet < amount) {
+                      _snack('Wallet balance kam hai');
+                      return;
+                    }
+                    final double rate = (plan['interestPercent'] as num).toDouble();
+                    final int days = (plan['days'] as num).toInt();
+                    final double maturity = amount + (amount * rate / 100);
+                    final int now = DateTime.now().millisecondsSinceEpoch;
+
+                    setState(() {
+                      _user!['wallet'] = wallet - amount;
+                      _fds.insert(0, {
+                        'id': 'FD$now',
+                        'planName': plan['name'],
+                        'days': days,
+                        'interestPercent': rate,
+                        'principal': amount,
+                        'maturityAmount': maturity,
+                        'maturesAt': now + days * 86400000,
+                        'status': 'active',
+                      });
+                      _transactions.insert(0, {
+                        'id': 'TX$now',
+                        'type': 'fd_lock',
+                        'amount': -amount,
+                        'status': 'approved',
+                        'note': 'Fixed in ${plan['name']} ($rate% return)',
+                      });
+                    });
+                    _snack('Balance Fixed! Demo Admin tab se aap isko Instant Mature karke claim test kar sakte hain.');
+                    return;
+                  }
+
                   final res = await http.post(
                     Uri.parse('${widget.serverUrl}/api/fd/create'),
                     headers: {'Content-Type': 'application/json'},
@@ -661,7 +923,7 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
           if (_fds.isEmpty)
             const Text('Abhi koi fixed plan active nahi hai.', style: TextStyle(color: Colors.white54)),
           ..._fds.map((fd) {
-            final int maturesAt = fd['maturesAt'] ?? 0;
+            final int maturesAt = (fd['maturesAt'] as num).toInt();
             final bool isMatured = DateTime.now().millisecondsSinceEpoch >= maturesAt;
             final bool isClaimed = fd['status'] == 'claimed';
             final Duration rem = Duration(milliseconds: max(0, maturesAt - DateTime.now().millisecondsSinceEpoch));
@@ -683,6 +945,22 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                         ),
                         onPressed: isMatured
                             ? () async {
+                                if (widget.isDemo) {
+                                  final double matAmt = (fd['maturityAmount'] as num).toDouble();
+                                  setState(() {
+                                    fd['status'] = 'claimed';
+                                    _user!['wallet'] = (_user!['wallet'] as num).toDouble() + matAmt;
+                                    _transactions.insert(0, {
+                                      'id': 'TX${DateTime.now().millisecondsSinceEpoch}',
+                                      'type': 'fd_maturity',
+                                      'amount': matAmt,
+                                      'status': 'approved',
+                                      'note': 'FD Maturity Claimed: ${fd['planName']}',
+                                    });
+                                  });
+                                  _snack('₹$matAmt maturity amount wallet mein add ho gaya!');
+                                  return;
+                                }
                                 final res = await http.post(
                                   Uri.parse('${widget.serverUrl}/api/fd/claim'),
                                   headers: {'Content-Type': 'application/json'},
@@ -766,13 +1044,36 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.black),
                       onPressed: () async {
+                        final double amt = double.tryParse(_depAmtCtrl.text) ?? 0;
+                        final String utr = _utrCtrl.text.trim();
+                        if (widget.isDemo) {
+                          if (amt < minDep || utr.length < 4) {
+                            _snack('Min ₹$minDep aur valid UTR dalein');
+                            return;
+                          }
+                          setState(() {
+                            _transactions.insert(0, {
+                              'id': 'DEP${DateTime.now().millisecondsSinceEpoch}',
+                              'type': 'deposit',
+                              'amount': amt,
+                              'utr': utr,
+                              'status': 'pending',
+                              'note': 'Deposit Request (UTR: $utr)',
+                            });
+                          });
+                          _depAmtCtrl.clear();
+                          _utrCtrl.clear();
+                          _snack('Deposit request bhej di! Demo Admin tab mein jaakar Approve test karein.');
+                          return;
+                        }
+
                         final res = await http.post(
                           Uri.parse('${widget.serverUrl}/api/wallet/deposit'),
                           headers: {'Content-Type': 'application/json'},
                           body: jsonEncode({
                             'userId': widget.userId,
-                            'amount': double.tryParse(_depAmtCtrl.text) ?? 0,
-                            'utr': _utrCtrl.text.trim(),
+                            'amount': amt,
+                            'utr': utr,
                           }),
                         );
                         final d = jsonDecode(res.body);
@@ -813,13 +1114,38 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF59E0B), foregroundColor: Colors.black),
                       onPressed: () async {
+                        final double amt = double.tryParse(_wdrAmtCtrl.text) ?? 0;
+                        final String upi = _upiCtrl.text.trim();
+                        if (widget.isDemo) {
+                          final double wallet = (_user!['wallet'] as num).toDouble();
+                          if (amt < minWdr || wallet < amt || !upi.contains('@')) {
+                            _snack('Min ₹$minWdr, paryapt balance aur sahi UPI ID dalein');
+                            return;
+                          }
+                          setState(() {
+                            _user!['wallet'] = wallet - amt;
+                            _transactions.insert(0, {
+                              'id': 'WDR${DateTime.now().millisecondsSinceEpoch}',
+                              'type': 'withdrawal',
+                              'amount': amt,
+                              'upiId': upi,
+                              'status': 'pending',
+                              'note': 'Withdrawal to $upi',
+                            });
+                          });
+                          _wdrAmtCtrl.clear();
+                          _upiCtrl.clear();
+                          _snack('Withdrawal request submit! Demo Admin tab mein Approve/Reject test karein.');
+                          return;
+                        }
+
                         final res = await http.post(
                           Uri.parse('${widget.serverUrl}/api/wallet/withdraw'),
                           headers: {'Content-Type': 'application/json'},
                           body: jsonEncode({
                             'userId': widget.userId,
-                            'amount': double.tryParse(_wdrAmtCtrl.text) ?? 0,
-                            'upiId': _upiCtrl.text.trim(),
+                            'amount': amt,
+                            'upiId': upi,
                           }),
                         );
                         final d = jsonDecode(res.body);
@@ -858,6 +1184,240 @@ class _HomeShellState extends State<HomeShell> with SingleTickerProviderStateMix
                   ),
                 ),
               )),
+        ],
+      ),
+    );
+  }
+
+  // Built-in Admin Simulator for Offline Testing
+  Widget _buildDemoAdminTab() {
+    final pendingTx = _transactions.where((t) => t['status'] == 'pending').toList();
+    final activeFds = _fds.where((f) => f['status'] == 'active').toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Demo Admin Control Panel (Testing)',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.amber),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Yahan se aap bina backend ke Deposit/Withdraw approve, Spin rate change, aur FD ko instant mature karke test kar sakte hain.',
+            style: TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Quick Wallet & Spin Controls', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.black),
+                        onPressed: () {
+                          setState(() {
+                            _user!['wallet'] = (_user!['wallet'] as num).toDouble() + 500;
+                          });
+                          _snack('+₹500 Demo Balance Add Ho Gaya');
+                        },
+                        child: const Text('+₹500 Wallet Add'),
+                      ),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0284C7), foregroundColor: Colors.white),
+                        onPressed: () {
+                          setState(() {
+                            _user!['freeSpins'] = (_user!['freeSpins'] as num).toInt() + 5;
+                          });
+                          _snack('+5 Free Spins Add Ho Gaye');
+                        },
+                        child: const Text('+5 Free Spins'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _spinRateCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: '1 Spin Rate (₹)',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton(
+                        onPressed: () {
+                          final r = double.tryParse(_spinRateCtrl.text) ?? 10;
+                          setState(() => _config!['spinPrice'] = r);
+                          _snack('Spin rate ₹$r update ho gaya');
+                        },
+                        child: const Text('Update Rate'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Pending Deposit / Withdrawal Approvals', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  if (pendingTx.isEmpty)
+                    const Text('Koi pending request nahi hai.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  ...pendingTx.map((t) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${t['type'].toString().toUpperCase()} — ₹${t['amount']}'),
+                        subtitle: Text(t['note'] ?? ''),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.check_circle, color: Colors.green),
+                              onPressed: () {
+                                setState(() {
+                                  t['status'] = 'approved';
+                                  if (t['type'] == 'deposit') {
+                                    _user!['wallet'] = (_user!['wallet'] as num).toDouble() + (t['amount'] as num).toDouble();
+                                  }
+                                });
+                                _snack('Approved!');
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.cancel, color: Colors.red),
+                              onPressed: () {
+                                setState(() {
+                                  t['status'] = 'rejected';
+                                  if (t['type'] == 'withdrawal') {
+                                    _user!['wallet'] = (_user!['wallet'] as num).toDouble() + (t['amount'] as num).toDouble();
+                                  }
+                                });
+                                _snack('Rejected!');
+                              },
+                            ),
+                          ],
+                        ),
+                      )),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Active Fixed Deposits (Instant Mature Test)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  if (activeFds.isEmpty)
+                    const Text('Koi active FD nahi hai.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  ...activeFds.map((f) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${f['planName']} (₹${f['principal']} → ₹${f['maturityAmount']})'),
+                        trailing: ElevatedButton(
+                          style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                          onPressed: () {
+                            setState(() {
+                              f['maturesAt'] = DateTime.now().millisecondsSinceEpoch - 1000;
+                            });
+                            _snack('FD Mature ho gayi! Ab Fixed Interest tab mein jaakar Claim dabayein.');
+                          },
+                          child: const Text('Instant Mature'),
+                        ),
+                      )),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Add New Interest Plan (Weekly / Monthly)', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _planNameCtrl,
+                    decoration: const InputDecoration(labelText: 'Plan Name (e.g. 15 Days Special)', isDense: true, border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _planDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Days (e.g. 7)', isDense: true, border: OutlineInputBorder()),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _planRateCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Interest % (e.g. 15)', isDense: true, border: OutlineInputBorder()),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        final name = _planNameCtrl.text.trim();
+                        final days = int.tryParse(_planDaysCtrl.text) ?? 0;
+                        final rate = double.tryParse(_planRateCtrl.text) ?? 0;
+                        if (name.isEmpty || days <= 0 || rate <= 0) {
+                          _snack('Plan name, days aur interest % bharein');
+                          return;
+                        }
+                        setState(() {
+                          (_config!['fdPlans'] as List).add({
+                            'id': 'plan_${DateTime.now().millisecondsSinceEpoch}',
+                            'name': name,
+                            'days': days,
+                            'interestPercent': rate,
+                            'minAmount': 50,
+                            'maxAmount': 50000,
+                            'active': true,
+                          });
+                        });
+                        _planNameCtrl.clear();
+                        _planDaysCtrl.clear();
+                        _planRateCtrl.clear();
+                        _snack('Naya plan Fixed Interest tab mein add ho gaya!');
+                      },
+                      child: const Text('+ Add Plan'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1055,5 +1615,5 @@ class WheelPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
 }
