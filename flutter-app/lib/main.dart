@@ -1507,485 +1507,486 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
             ),
           ),
         ),
-        SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 18),
-          child: Column(
-            children: [
-              // User Profile Strip + Daily Bonus Button (no truncation)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: const Color(0xB3FFFFFF),
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0x55E7DAC2)),
-                      ),
-                      child: Row(
-                        children: [
-                          const CrownAvatarBadge(size: 40),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final double availH = constraints.maxHeight;
+            final double nonWheelH = showTimerBox ? 274.0 : 216.0;
+            final double wheelAreaH = (availH - nonWheelH).clamp(235.0, 354.0);
+
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: max(0.0, availH - 12)),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    // User Profile Strip + Daily Bonus Button (compact, zero truncation)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xB3FFFFFF),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: const Color(0x55E7DAC2)),
+                            ),
+                            child: Row(
                               children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          _user!['name'].toString(),
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w800,
-                                            color: AppColors.textDark,
+                                const CrownAvatarBadge(size: 36),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                _user!['name'].toString(),
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: AppColors.textDark,
+                                                ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                          if (widget.isDemo)
+                                            Container(
+                                              margin: const EdgeInsets.only(left: 5),
+                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                              decoration: BoxDecoration(
+                                                gradient: const LinearGradient(
+                                                  colors: [AppColors.goldBright, AppColors.gold],
+                                                ),
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              child: const Text(
+                                                'DEMO',
+                                                style: TextStyle(
+                                                  color: AppColors.navyDark,
+                                                  fontSize: 9,
+                                                  fontWeight: FontWeight.w900,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
-                                    ),
-                                    if (widget.isDemo)
-                                      Container(
-                                        margin: const EdgeInsets.only(left: 5),
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                        decoration: BoxDecoration(
-                                          gradient: const LinearGradient(
-                                            colors: [AppColors.goldBright, AppColors.gold],
+                                      const SizedBox(height: 1),
+                                      Row(
+                                        children: [
+                                          SizedBox(
+                                            width: 15,
+                                            height: 12,
+                                            child: CustomPaint(painter: _MiniCoinStackPainter()),
                                           ),
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: const Text(
-                                          'DEMO',
-                                          style: TextStyle(
-                                            color: AppColors.navyDark,
-                                            fontSize: 9.5,
-                                            fontWeight: FontWeight.w900,
+                                          const SizedBox(width: 4),
+                                          Expanded(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: Alignment.centerLeft,
+                                              child: Text(
+                                                'Spins: $totalSpins (Free: $freeSpins)',
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppColors.textDark,
+                                                ),
+                                              ),
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 16,
-                                      height: 13,
-                                      child: CustomPaint(painter: _MiniCoinStackPainter()),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          'Spins: $totalSpins (Free: $freeSpins)',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.textDark,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  BouncyTap(
-                    onTap: _showDailyBonusSheet,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                          decoration: BoxDecoration(
-                            gradient: const LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [AppColors.bonusPlumTop, AppColors.bonusPlumBottom],
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: const Color(0x66F3C043), width: 1),
-                            boxShadow: const [
-                              BoxShadow(color: Color(0x2E2D1A22), blurRadius: 10, offset: Offset(0, 4)),
-                            ],
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
+                        ),
+                        const SizedBox(width: 7),
+                        BouncyTap(
+                          onTap: _showDailyBonusSheet,
+                          child: Stack(
+                            clipBehavior: Clip.none,
                             children: [
-                              Icon(Icons.card_giftcard_rounded, color: AppColors.goldBright, size: 17),
-                              SizedBox(width: 5),
-                              Text(
-                                'Daily Bonus',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [AppColors.bonusPlumTop, AppColors.bonusPlumBottom],
+                                  ),
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(color: const Color(0x66F3C043), width: 1),
+                                  boxShadow: const [
+                                    BoxShadow(color: Color(0x2E2D1A22), blurRadius: 8, offset: Offset(0, 3)),
+                                  ],
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.card_giftcard_rounded, color: AppColors.goldBright, size: 16),
+                                    SizedBox(width: 4),
+                                    Text(
+                                      'Daily Bonus',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                    Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 16),
+                                  ],
                                 ),
                               ),
-                              SizedBox(width: 1),
-                              Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 16),
+                              if (!_dailyBonusClaimed && (widget.isDemo || freeSpins > 0))
+                                Positioned(
+                                  top: -3,
+                                  right: -3,
+                                  child: Container(
+                                    width: 10,
+                                    height: 10,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFEF4444),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(color: AppColors.creamTop, width: 1.5),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                        if (!_dailyBonusClaimed && (widget.isDemo || freeSpins > 0))
-                          Positioned(
-                            top: -3,
-                            right: -3,
-                            child: Container(
-                              width: 11,
-                              height: 11,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEF4444),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: AppColors.creamTop, width: 1.5),
-                              ),
-                            ),
-                          ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
+                    const SizedBox(height: 4),
 
-              // Luxury 3D Spin Wheel + Multi-Tier Pedestal + Top Shield Pointer
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SizedBox(
-                  width: 344,
-                  height: 368,
-                  child: Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      // Pedestal Stand behind wheel bottom
-                      Positioned(
-                        bottom: 0,
-                        child: CustomPaint(
-                          size: const Size(256, 66),
-                          painter: _PedestalStandPainter(),
-                        ),
-                      ),
-                      // Outer shadow & Main Wheel
-                      Positioned(
-                        top: 12,
-                        child: Container(
-                          width: 324,
-                          height: 324,
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(color: Color(0x451A1208), blurRadius: 22, offset: Offset(0, 10)),
+                    // Responsive Luxury 3D Spin Wheel + Multi-Tier Pedestal + Top Shield Pointer
+                    SizedBox(
+                      height: wheelAreaH,
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: SizedBox(
+                          width: 344,
+                          height: 368,
+                          child: Stack(
+                            alignment: Alignment.topCenter,
+                            children: [
+                              Positioned(
+                                bottom: 0,
+                                child: CustomPaint(
+                                  size: const Size(256, 66),
+                                  painter: _PedestalStandPainter(),
+                                ),
+                              ),
+                              Positioned(
+                                top: 12,
+                                child: Container(
+                                  width: 324,
+                                  height: 324,
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    boxShadow: [
+                                      BoxShadow(color: Color(0x451A1208), blurRadius: 22, offset: Offset(0, 10)),
+                                    ],
+                                  ),
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      AnimatedBuilder(
+                                        animation: _ambientCtrl,
+                                        builder: (_, __) => CustomPaint(
+                                          size: const Size(324, 324),
+                                          painter: LuxuryWheelPainter(
+                                            segments: segments,
+                                            angle: _currentAngle,
+                                            bulbPhase: _ambientCtrl.value,
+                                            isSpinning: _isSpinning,
+                                          ),
+                                        ),
+                                      ),
+                                      AnimatedBuilder(
+                                        animation: _ambientCtrl,
+                                        builder: (_, child) {
+                                          final double pulse =
+                                              _isSpinning ? 0.0 : (0.5 + 0.5 * sin(_ambientCtrl.value * 2 * pi));
+                                          return Container(
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: Color.fromARGB((60 + 50 * pulse).round(), 243, 192, 67),
+                                                  blurRadius: 16 + 8 * pulse,
+                                                  spreadRadius: 1 + 2 * pulse,
+                                                ),
+                                              ],
+                                            ),
+                                            child: child,
+                                          );
+                                        },
+                                        child: BouncyTap(
+                                          onTap: _spinWheel,
+                                          child: const CenterSpinMedallion(size: 84),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 0,
+                                child: AnimatedBuilder(
+                                  animation: _pointerCtrl,
+                                  builder: (_, child) {
+                                    final double t = _pointerCtrl.value;
+                                    final double kick = sin(t * pi) * (_isSpinning ? -0.26 : 0.0);
+                                    return Transform.rotate(
+                                      angle: kick,
+                                      alignment: Alignment.topCenter,
+                                      child: child,
+                                    );
+                                  },
+                                  child: CustomPaint(
+                                    size: const Size(44, 50),
+                                    painter: _WheelPointerPainter(),
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+
+                    // Primary SPIN NOW Pill Button
+                    BouncyTap(
+                      onTap: _isSpinning ? null : _spinWheel,
+                      child: Container(
+                        width: double.infinity,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: _isSpinning
+                                ? [const Color(0xFF1D355E), const Color(0xFF10213F)]
+                                : [AppColors.navyLight, AppColors.navyDark],
+                          ),
+                          borderRadius: BorderRadius.circular(26),
+                          border: Border.all(color: AppColors.gold, width: 2.2),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x3D0A1833), blurRadius: 12, offset: Offset(0, 4)),
+                            BoxShadow(color: Color(0x28F3C043), blurRadius: 8, spreadRadius: 0.5),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
-                              AnimatedBuilder(
-                                animation: _ambientCtrl,
-                                builder: (_, __) => CustomPaint(
-                                  size: const Size(324, 324),
-                                  painter: LuxuryWheelPainter(
-                                    segments: segments,
-                                    angle: _currentAngle,
-                                    bulbPhase: _ambientCtrl.value,
-                                    isSpinning: _isSpinning,
-                                  ),
-                                ),
+                              Positioned.fill(
+                                child: CustomPaint(painter: _DiamondPatternPainter()),
                               ),
-                              // Center SPIN Medallion
-                              AnimatedBuilder(
-                                animation: _ambientCtrl,
-                                builder: (_, child) {
-                                  final double pulse = _isSpinning ? 0.0 : (0.5 + 0.5 * sin(_ambientCtrl.value * 2 * pi));
-                                  return Container(
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Color.fromARGB((60 + 50 * pulse).round(), 243, 192, 67),
-                                          blurRadius: 16 + 8 * pulse,
-                                          spreadRadius: 1 + 2 * pulse,
-                                        ),
-                                      ],
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  if (_isSpinning)
+                                    const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.goldBright),
+                                    )
+                                  else
+                                    const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 26),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    _isSpinning ? 'GHOOM RAHA HAI...' : 'SPIN NOW',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 0.9,
                                     ),
-                                    child: child,
-                                  );
-                                },
-                                child: BouncyTap(
-                                  onTap: _spinWheel,
-                                  child: const CenterSpinMedallion(size: 84),
-                                ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
                       ),
-                      // Top Shield / Star Pointer with mechanical tick kick
-                      Positioned(
-                        top: 0,
-                        child: AnimatedBuilder(
-                          animation: _pointerCtrl,
-                          builder: (_, child) {
-                            final double t = _pointerCtrl.value;
-                            final double kick = sin(t * pi) * (_isSpinning ? -0.26 : 0.0);
-                            return Transform.rotate(
-                              angle: kick,
-                              alignment: Alignment.topCenter,
-                              child: child,
-                            );
-                          },
-                          child: CustomPaint(
-                            size: const Size(44, 50),
-                            painter: _WheelPointerPainter(),
+                    ),
+
+                    // Compact 24h Free Spin Cooldown Timer & Claim Strip
+                    if (showTimerBox) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [AppColors.navyLight, AppColors.navyDark],
                           ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // Primary SPIN NOW Pill Button
-              BouncyTap(
-                onTap: _isSpinning ? null : _spinWheel,
-                child: Container(
-                  width: double.infinity,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: _isSpinning
-                          ? [const Color(0xFF1D355E), const Color(0xFF10213F)]
-                          : [AppColors.navyLight, AppColors.navyDark],
-                    ),
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(color: AppColors.gold, width: 2.4),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x3D0A1833), blurRadius: 14, offset: Offset(0, 6)),
-                      BoxShadow(color: Color(0x28F3C043), blurRadius: 10, spreadRadius: 1),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Positioned.fill(
-                          child: CustomPaint(painter: _DiamondPatternPainter()),
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (_isSpinning)
-                              const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.goldBright),
-                              )
-                            else
-                              const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
-                            const SizedBox(width: 8),
-                            Text(
-                              _isSpinning ? 'GHOOM RAHA HAI...' : 'SPIN NOW',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.gold, width: 1.5),
+                          boxShadow: const [
+                            BoxShadow(color: Color(0x280A1833), blurRadius: 8, offset: Offset(0, 3)),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // 24h Free Spin Cooldown Timer & Claim Card (Shown when spins reach 0)
-              if (showTimerBox) ...[
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [AppColors.navyLight, AppColors.navyDark],
-                    ),
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: AppColors.gold, width: 1.6),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x280A1833), blurRadius: 10, offset: Offset(0, 4)),
-                    ],
-                  ),
-                  child: remMs > 0
-                      ? Column(
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.hourglass_bottom_rounded, color: AppColors.goldBright, size: 22),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'Next Free Spin in: ',
-                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
-                                ),
-                                Text(
-                                  _formatDurationHMS(remMs),
-                                  style: const TextStyle(
-                                    color: AppColors.goldBright,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 17,
-                                    letterSpacing: 1.0,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: LinearProgressIndicator(
-                                value: 1.0 - (remMs / 86400000).clamp(0.0, 1.0),
-                                minHeight: 6,
-                                backgroundColor: Colors.white12,
-                                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            const Text(
-                              '24 ghante poore hone ke baad free spin claim hoga — ya neeche se extra spins buy karein.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.white70, fontSize: 11.5),
-                            ),
-                          ],
-                        )
-                      : Row(
-                          children: [
-                            const Icon(Icons.auto_awesome, color: AppColors.goldBright, size: 26),
-                            const SizedBox(width: 10),
-                            const Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        child: remMs > 0
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Text(
-                                    '24h Complete! Free Spin Ready',
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(Icons.hourglass_bottom_rounded, color: AppColors.goldBright, size: 17),
+                                          SizedBox(width: 5),
+                                          Text(
+                                            'Next Free Spin (24h)',
+                                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12.5),
+                                          ),
+                                        ],
+                                      ),
+                                      Text(
+                                        _formatDurationHMS(remMs),
+                                        style: const TextStyle(
+                                          color: AppColors.goldBright,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 15,
+                                          letterSpacing: 0.8,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    'Apna agla free spin abhi claim karein.',
-                                    style: TextStyle(color: AppColors.goldBright, fontSize: 11.5),
+                                  const SizedBox(height: 4),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: LinearProgressIndicator(
+                                      value: 1.0 - (remMs / 86400000).clamp(0.0, 1.0),
+                                      minHeight: 4.5,
+                                      backgroundColor: Colors.white12,
+                                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.gold),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  const Icon(Icons.auto_awesome, color: AppColors.goldBright, size: 22),
+                                  const SizedBox(width: 8),
+                                  const Expanded(
+                                    child: Text(
+                                      '24h Complete! Free Spin Ready',
+                                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                                    ),
+                                  ),
+                                  BouncyTap(
+                                    onTap: _claimFreeSpin,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [AppColors.goldBright, AppColors.gold],
+                                        ),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: const Text(
+                                        'CLAIM SPIN',
+                                        style: TextStyle(
+                                          color: AppColors.navyDark,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
-                            BouncyTap(
-                              onTap: _claimFreeSpin,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    colors: [AppColors.goldBright, AppColors.gold],
-                                  ),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: const Text(
-                                  'CLAIM',
-                                  style: TextStyle(
-                                    color: AppColors.navyDark,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              ],
-
-              const SizedBox(height: 12),
-
-              // Extra Spins Buy Card
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
-                decoration: BoxDecoration(
-                  color: AppColors.cardSurface,
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: AppColors.cardBorder, width: 1.2),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x16000000), blurRadius: 16, offset: Offset(0, 6)),
-                  ],
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Transform.rotate(
-                          angle: -0.22,
-                          child: const Icon(Icons.confirmation_number, color: AppColors.navy, size: 24),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Extra Spins Buy Karein (₹$spinPrice / Spin)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14.5,
-                              color: AppColors.textDark,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (packs.length <= 3)
-                      Row(
-                        children: List.generate(packs.length, (idx) {
-                          final int qty = (packs[idx] as num).toInt();
-                          return Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                left: idx == 0 ? 0 : 5,
-                                right: idx == packs.length - 1 ? 0 : 5,
-                              ),
-                              child: _buildSpinPackTile(qty, qty * spinPrice),
-                            ),
-                          );
-                        }),
-                      )
-                    else
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 10,
-                        alignment: WrapAlignment.center,
-                        children: packs.map((p) {
-                          final int qty = (p as num).toInt();
-                          return SizedBox(
-                            width: 98,
-                            child: _buildSpinPackTile(qty, qty * spinPrice),
-                          );
-                        }).toList(),
                       ),
+                    ],
+
+                    const SizedBox(height: 6),
+
+                    // Compact Extra Spins Buy Card (always visible on same screen)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardSurface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.cardBorder, width: 1.2),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x16000000), blurRadius: 12, offset: Offset(0, 4)),
+                        ],
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Transform.rotate(
+                                angle: -0.22,
+                                child: const Icon(Icons.confirmation_number, color: AppColors.navy, size: 19),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  'Extra Spins Buy Karein (₹$spinPrice / Spin)',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                    color: AppColors.textDark,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (packs.length <= 3)
+                            Row(
+                              children: List.generate(packs.length, (idx) {
+                                final int qty = (packs[idx] as num).toInt();
+                                return Expanded(
+                                  child: Padding(
+                                    padding: EdgeInsets.only(
+                                      left: idx == 0 ? 0 : 4,
+                                      right: idx == packs.length - 1 ? 0 : 4,
+                                    ),
+                                    child: _buildSpinPackTile(qty, qty * spinPrice),
+                                  ),
+                                );
+                              }),
+                            )
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
+                              children: packs.map((p) {
+                                final int qty = (p as num).toInt();
+                                return SizedBox(
+                                  width: 92,
+                                  child: _buildSpinPackTile(qty, qty * spinPrice),
+                                );
+                              }).toList(),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ],
-          ),
+            );
+          },
         ),
       ],
     );
@@ -1995,17 +1996,17 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
     return BouncyTap(
       onTap: () => _buySpins(qty),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(8, 10, 8, 8),
+        padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [AppColors.navyLight, AppColors.navyDark],
           ),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.gold, width: 1.8),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.gold, width: 1.6),
           boxShadow: const [
-            BoxShadow(color: Color(0x280A1833), blurRadius: 8, offset: Offset(0, 4)),
+            BoxShadow(color: Color(0x280A1833), blurRadius: 6, offset: Offset(0, 3)),
           ],
         ),
         child: Column(
@@ -2015,20 +2016,20 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
-                fontSize: 13.5,
+                fontSize: 12.5,
               ),
             ),
-            const SizedBox(height: 7),
+            const SizedBox(height: 4),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 5),
+              padding: const EdgeInsets.symmetric(vertical: 3),
               decoration: BoxDecoration(
                 gradient: const LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [AppColors.goldBright, AppColors.gold],
                 ),
-                borderRadius: BorderRadius.circular(20),
+                borderRadius: BorderRadius.circular(16),
               ),
               alignment: Alignment.center,
               child: Text(
@@ -2036,7 +2037,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
                 style: const TextStyle(
                   color: AppColors.navyDark,
                   fontWeight: FontWeight.w900,
-                  fontSize: 14,
+                  fontSize: 13,
                 ),
               ),
             ),
@@ -3463,8 +3464,8 @@ class LuxuryWheelPainter extends CustomPainter {
       final bool darkInk = base.computeLuminance() > 0.48;
       final double midAngle = -pi / 2 + i * sweep + angle;
 
-      final double iconR = wheelRadius * (denseWheel ? 0.80 : 0.72);
-      final double textR = wheelRadius * (denseWheel ? 0.56 : 0.50);
+      final double iconR = wheelRadius * (denseWheel ? 0.82 : 0.72);
+      final double textR = wheelRadius * (denseWheel ? 0.60 : 0.50);
 
       final Offset iconPos = Offset(center.dx + iconR * cos(midAngle), center.dy + iconR * sin(midAngle));
       final Offset textPos = Offset(center.dx + textR * cos(midAngle), center.dy + textR * sin(midAngle));
@@ -3476,7 +3477,7 @@ class LuxuryWheelPainter extends CustomPainter {
       canvas.save();
       canvas.translate(iconPos.dx, iconPos.dy);
       if (denseWheel) {
-        canvas.scale(0.68, 0.68);
+        canvas.scale(0.62, 0.62);
       }
       _drawSliceIcon(canvas, iconType, Offset.zero);
       canvas.restore();
@@ -3489,7 +3490,7 @@ class LuxuryWheelPainter extends CustomPainter {
             color: darkInk ? AppColors.navyDark : Colors.white,
             fontWeight: FontWeight.w900,
             fontSize: fontSize,
-            height: 1.05,
+            height: 1.0,
             shadows: darkInk
                 ? null
                 : const [Shadow(color: Color(0xAA000000), blurRadius: 3, offset: Offset(0, 1))],
@@ -3515,11 +3516,11 @@ class LuxuryWheelPainter extends CustomPainter {
 
   double _calcLabelFontSize(String label, bool dense) {
     if (!dense) return label.length > 4 ? 13.0 : 15.0;
-    if (label.contains('Next Time')) return 7.0;
-    if (label.contains('\n')) return 8.8;
-    if (label.length >= 7) return 8.4;
-    if (label.length >= 5) return 9.2;
-    return 10.6;
+    if (label.contains('Next Time')) return 6.2;
+    if (label.contains('\n')) return 7.4;
+    if (label.length >= 7) return 7.6;
+    if (label.length >= 5) return 8.2;
+    return 9.8;
   }
 
   void _drawSliceIcon(Canvas canvas, String iconType, Offset pos) {
