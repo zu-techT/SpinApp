@@ -789,7 +789,7 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       HapticFeedback.mediumImpact();
       setState(() => _isSpinning = false);
       final String wonType = (wonSeg['type'] ?? 'cash').toString();
-      if (wonType != 'item') {
+      if (wonType != 'item' && wonType != 'mystery_box') {
         await _commitClaim(wonSeg, '', showToast: false);
       }
       if (mounted) {
@@ -1043,7 +1043,9 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
       });
       if (showToast) {
         if (type == 'mystery_box') {
-          _snack('Mystery Box amount Fixed Interest investment mein add ho gaya!');
+          final double principal =
+              (reward['mysteryAmount'] as num?)?.toDouble() ?? (_config!['mysteryBoxAmount'] as num?)?.toDouble() ?? 50.0;
+          _snack('Surprise! Mystery Box me ₹$principal nikla — Fixed Interest me invest ho gaya!');
         } else if (type == 'none') {
           _snack('Agli spin mein zaroor jeetenge!');
         } else {
@@ -1062,9 +1064,14 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
         );
         final d = jsonDecode(res.body);
         if (showToast) {
-          _snack(d['ok'] == true
-              ? (type == 'none' ? 'Agli baar zaroor jeetenge!' : 'Reward Claim Ho Gaya!')
-              : (d['message'] ?? 'Error'));
+          if (d['ok'] == true && type == 'mystery_box') {
+            final num principal = reward['mysteryAmount'] ?? (_config?['mysteryBoxAmount'] ?? 50);
+            _snack('Surprise! Mystery Box me ₹$principal nikla — Fixed Interest me invest ho gaya!');
+          } else {
+            _snack(d['ok'] == true
+                ? (type == 'none' ? 'Agli baar zaroor jeetenge!' : 'Reward Claim Ho Gaya!')
+                : (d['message'] ?? 'Error'));
+          }
         }
         await _fetchState();
       } catch (e) {
@@ -1076,11 +1083,11 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   void _showClaimDialog(Map<String, dynamic> reward) {
     final addressCtrl = TextEditingController();
     final String type = (reward['type'] ?? 'cash').toString();
-    final bool isPhysical = type == 'item';
+    final bool needsManualClaim = type == 'item' || type == 'mystery_box';
 
     showDialog(
       context: context,
-      barrierDismissible: !isPhysical,
+      barrierDismissible: !needsManualClaim,
       builder: (ctx) => _RewardCelebrationDialog(
         reward: reward,
         config: _config ?? const {},
@@ -1091,13 +1098,13 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
         },
         onClose: () async {
           Navigator.pop(ctx);
-          if (isPhysical && _user?['pendingReward'] != null) {
-            await _commitClaim(reward, addressCtrl.text, showToast: false);
+          if (needsManualClaim && _user?['pendingReward'] != null) {
+            await _commitClaim(reward, addressCtrl.text, showToast: type == 'mystery_box');
           }
         },
         onSpinAgain: () async {
           Navigator.pop(ctx);
-          if (isPhysical && _user?['pendingReward'] != null) {
+          if (needsManualClaim && _user?['pendingReward'] != null) {
             await _commitClaim(reward, addressCtrl.text, showToast: true);
           }
           if (!mounted) return;
@@ -1110,20 +1117,22 @@ class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
         },
         onSecondaryAction: () async {
           Navigator.pop(ctx);
-          if (isPhysical) {
+          if (needsManualClaim) {
             await _commitClaim(reward, addressCtrl.text, showToast: true);
+            if (type == 'mystery_box' && mounted) {
+              setState(() => _tabIndex = 1);
+            }
             return;
           }
-          if (type == 'cash') {
+          if (type == 'free_spin') {
+            final int total = ((_user?['freeSpins'] as num?)?.toInt() ?? 0) + ((_user?['paidSpins'] as num?)?.toInt() ?? 0);
+            if (total > 0) _spinWheel();
+          } else if (type == 'cash') {
             setState(() => _tabIndex = 2);
-          } else if (type == 'mystery_box') {
-            setState(() => _tabIndex = 1);
           } else if (type == 'coupon') {
             final String code = (reward['couponCode'] ?? _config?['couponCode'] ?? 'STAR50').toString();
             Clipboard.setData(ClipboardData(text: code));
             _snack('Coupon "$code" copy ho gaya!');
-            setState(() => _tabIndex = 2);
-          } else if (type == 'none') {
             setState(() => _tabIndex = 2);
           }
         },
@@ -4256,53 +4265,52 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
     final bool isCoupon = type == 'coupon';
     final bool isPhysical = !isNone && !isCash && !isFreeSpin && !isMysteryBox && !isCoupon;
 
-    final num cashVal = widget.reward['value'] ?? 0;
     final int freeSpinVal = (widget.reward['value'] as num?)?.toInt() ?? 1;
-    final num mysteryAmt = widget.reward['mysteryAmount'] ?? widget.config['mysteryBoxAmount'] ?? 50;
-    final String mysteryPlan = (widget.reward['mysteryPlanName'] ?? 'Weekly Fixed Plan').toString();
     final String couponCode = (widget.reward['couponCode'] ?? widget.config['couponCode'] ?? 'STAR50').toString();
     final String couponTitle = (widget.reward['couponTitle'] ?? widget.config['couponTitle'] ?? 'Special Bonus Coupon').toString();
     final String couponDesc = (widget.reward['couponDescription'] ?? widget.config['couponDescription'] ?? '').toString();
 
     String displayName = label;
     if (iconType == 'mobile' && label.toLowerCase() == 'mobile') {
-      displayName = 'Smartphone';
+      displayName = 'Mobile Phone';
     }
 
-    String headlineText;
+    String statusTitle;
     String subtitleText;
     if (isCash) {
-      headlineText = 'Shandaar! Aapne $label jeeta hai!';
-      subtitleText = 'Ye reward aapke wallet me add kar diya gaya hai.';
+      statusTitle = 'Shandaar!';
+      subtitleText = 'Aapne $label jeeta hai,\nreward aapke wallet me add kar diya gaya hai.';
     } else if (isFreeSpin) {
-      headlineText = 'Badhai Ho! Aapko +$freeSpinVal Free Spin mila hai!';
-      subtitleText = 'Ye spin aapke account me add kar diya gaya hai.';
+      statusTitle = 'Badhai Ho!';
+      subtitleText =
+          'Aapko $freeSpinVal Free Spin${freeSpinVal > 1 ? 's' : ''} mile hain,\njo aap turant use kar sakte hain.';
     } else if (isMysteryBox) {
-      headlineText = 'Shandaar! Mystery Box me ₹$mysteryAmt nikla!';
-      subtitleText = 'Ye seedha Fixed Interest ($mysteryPlan) me invest ho gaya hai.';
+      statusTitle = 'Surprise!';
+      subtitleText = 'Aapne ek Special Prize jeeta hai,\nprize details claim karne ke baad pata chalegi.';
     } else if (isCoupon) {
-      headlineText = 'Coupon Jeeta: $couponCode';
+      statusTitle = 'Coupon Jeeta!';
       subtitleText = couponDesc.isNotEmpty ? '$couponTitle • $couponDesc' : couponTitle;
     } else if (isNone) {
-      headlineText = 'Is baar luck nahi chala!';
-      subtitleText = 'Koi baat nahi, agli spin me bada prize jeetne ka chance hai.';
+      statusTitle = 'Better Luck Next Time!';
+      subtitleText = 'Is baar prize nahi mila,\nphir se try karein,\nagli spin me zarur jeet sakte hain!';
     } else if (iconType == 'car' || iconType == 'bike') {
-      headlineText = 'Badhai Ho! Aapne $displayName jeeti hai!';
-      subtitleText = 'Apna delivery address dalein, hamari team jald contact karegi.';
+      statusTitle = 'Kamal!';
+      subtitleText = 'Aapne $displayName jeeti hai,\nhamari team aapse jald hi contact karegi.';
     } else {
-      headlineText = 'Badhai Ho! Aapne $displayName jeeta hai!';
-      subtitleText = 'Apna delivery address submit karke prize claim karein.';
+      statusTitle = 'Badhai Ho!';
+      subtitleText = 'Aapne $displayName jeeta hai,\nkripya apna delivery detail submit karein.';
     }
 
     String rightBtnLabel = 'Check Wallet';
     IconData rightBtnIcon = Icons.account_balance_wallet_rounded;
     bool rightBtnGold = false;
     if (isFreeSpin) {
-      rightBtnLabel = 'Check Spins';
-      rightBtnIcon = Icons.toll_rounded;
+      rightBtnLabel = 'Use Spins';
+      rightBtnIcon = Icons.play_arrow_rounded;
     } else if (isMysteryBox) {
-      rightBtnLabel = 'Check FD Plan';
-      rightBtnIcon = Icons.trending_up_rounded;
+      rightBtnLabel = 'Claim Prize';
+      rightBtnIcon = Icons.card_giftcard_rounded;
+      rightBtnGold = true;
     } else if (isCoupon) {
       rightBtnLabel = 'Copy Coupon';
       rightBtnIcon = Icons.copy_rounded;
@@ -4310,12 +4318,7 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
       rightBtnLabel = 'Claim Prize';
       rightBtnIcon = Icons.card_giftcard_rounded;
       rightBtnGold = true;
-    } else if (isNone) {
-      rightBtnLabel = 'Check Wallet';
-      rightBtnIcon = Icons.account_balance_wallet_rounded;
     }
-
-    final bool openGiftCash = isCash && (cashVal >= 100);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -4347,10 +4350,12 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
                   borderRadius: BorderRadius.circular(20),
                   child: Stack(
                     children: [
-                      // Corner mandala filigree
-                      const Positioned.fill(
+                      // Corner mandala filigree or soft clouds on Better Luck
+                      Positioned.fill(
                         child: IgnorePointer(
-                          child: CustomPaint(painter: _PopupCornerMandalaPainter()),
+                          child: CustomPaint(
+                            painter: isNone ? const _BetterLuckCloudBgPainter() : const _PopupCornerMandalaPainter(),
+                          ),
                         ),
                       ),
                       // Close button top-right
@@ -4376,276 +4381,360 @@ class _RewardCelebrationDialogState extends State<_RewardCelebrationDialog> with
                       ),
                       // Card Content
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 24, 14, 16),
+                        padding: const EdgeInsets.fromLTRB(16, 22, 16, 16),
                         child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Laurel Wreaths + Congratulations!
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const CustomPaint(
-                                    size: Size(24, 34),
-                                    painter: _PopupLaurelPainter(flipRight: false),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        isNone ? 'Keep Trying!' : 'Congratulations!',
-                                        style: const TextStyle(
-                                          fontFamily: 'serif',
-                                          fontSize: 25,
-                                          fontWeight: FontWeight.w900,
-                                          fontStyle: FontStyle.italic,
-                                          color: AppColors.navyDark,
-                                          letterSpacing: 0.2,
+                          child: isNone
+                              ? Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const SizedBox(height: 6),
+                                    AnimatedBuilder(
+                                      animation: _loopCtrl,
+                                      builder: (_, __) => Transform.translate(
+                                        offset: Offset(0, sin(_loopCtrl.value * 2 * pi) * 2.5),
+                                        child: const CustomPaint(
+                                          size: Size(140, 76),
+                                          painter: _SadStarHeroPainter(),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  const CustomPaint(
-                                    size: Size(24, 34),
-                                    painter: _PopupLaurelPainter(flipRight: true),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-
-                              // Swallowtail Navy Ribbon ("You Won")
-                              CustomPaint(
-                                size: const Size(156, 30),
-                                painter: _RibbonBannerPainter(
-                                  text: isNone ? 'Next Time' : 'You Won',
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-
-                              // Centerpiece Animated Sunburst + Floating Confetti + Hero Prize Art
-                              SizedBox(
-                                width: 250,
-                                height: 146,
-                                child: AnimatedBuilder(
-                                  animation: _loopCtrl,
-                                  builder: (_, __) {
-                                    final double t = _loopCtrl.value;
-                                    final double bob = sin(t * 2 * pi) * 3.0;
-                                    return Stack(
-                                      alignment: Alignment.center,
+                                    const SizedBox(height: 4),
+                                    const Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
-                                        Transform.rotate(
-                                          angle: t * 2 * pi,
-                                          child: CustomPaint(
-                                            size: const Size(138, 138),
-                                            painter: _SunburstPainter(),
-                                          ),
+                                        CustomPaint(
+                                          size: Size(26, 40),
+                                          painter: _PopupLaurelPainter(flipRight: false),
                                         ),
-                                        Positioned.fill(
-                                          child: CustomPaint(
-                                            painter: _FloatingConfettiPainter(phase: t),
-                                          ),
-                                        ),
-                                        Transform.translate(
-                                          offset: Offset(0, bob),
-                                          child: CustomPaint(
-                                            size: const Size(220, 136),
-                                            painter: _PopupHeroArtPainter(
-                                              type: type,
-                                              iconType: iconType,
-                                              plaqueText: isMysteryBox
-                                                  ? '₹$mysteryAmt'
-                                                  : (isCoupon ? couponCode : (isFreeSpin ? '+$freeSpinVal' : displayName)),
-                                              openGiftCash: openGiftCash,
+                                        SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            'Better Luck\nNext Time!',
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                              fontFamily: 'serif',
+                                              fontSize: 25,
+                                              fontWeight: FontWeight.w900,
+                                              fontStyle: FontStyle.italic,
+                                              height: 1.12,
+                                              color: AppColors.navyDark,
                                             ),
                                           ),
                                         ),
+                                        SizedBox(width: 6),
+                                        CustomPaint(
+                                          size: Size(26, 40),
+                                          painter: _PopupLaurelPainter(flipRight: true),
+                                        ),
                                       ],
-                                    );
-                                  },
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-
-                              // Status Icon + Headline
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    isNone ? Icons.info_rounded : Icons.check_circle_rounded,
-                                    color: isNone ? AppColors.navy : const Color(0xFF16A34A),
-                                    size: 19,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      headlineText,
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Text(
+                                      subtitleText,
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w800,
                                         color: AppColors.textDark,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13.5,
+                                        height: 1.4,
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                subtitleText,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 11.5,
-                                  height: 1.3,
-                                ),
-                              ),
-
-                              if (isCoupon) ...[
-                                const SizedBox(height: 8),
-                                GestureDetector(
-                                  onTap: () => widget.onCopyCoupon(couponCode),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.navyDark,
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: AppColors.gold, width: 1.4),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          couponCode,
-                                          style: const TextStyle(
-                                            color: AppColors.goldBright,
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 15,
-                                            letterSpacing: 1.1,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        const Icon(Icons.copy_rounded, color: Colors.white, size: 16),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-
-                              if (isPhysical) ...[
-                                const SizedBox(height: 10),
-                                TextField(
-                                  controller: widget.addressCtrl,
-                                  style: const TextStyle(color: AppColors.textDark, fontSize: 13),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Full Delivery Address & Pincode',
-                                    isDense: true,
-                                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                  ),
-                                ),
-                              ],
-
-                              const SizedBox(height: 14),
-
-                              // Dual Action Pill Buttons: [Spin Again] [Right Action]
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: BouncyTap(
+                                    const SizedBox(height: 18),
+                                    BouncyTap(
                                       onTap: widget.onSpinAgain,
                                       child: Container(
-                                        height: 44,
+                                        width: double.infinity,
+                                        height: 46,
                                         decoration: BoxDecoration(
-                                          color: Colors.white,
+                                          gradient: const LinearGradient(
+                                            begin: Alignment.topCenter,
+                                            end: Alignment.bottomCenter,
+                                            colors: [AppColors.navyLight, AppColors.navyDark],
+                                          ),
                                           borderRadius: BorderRadius.circular(24),
-                                          border: Border.all(color: AppColors.navyDark, width: 1.6),
+                                          border: Border.all(color: AppColors.gold, width: 1.8),
                                           boxShadow: const [
-                                            BoxShadow(color: Color(0x16000000), blurRadius: 6, offset: Offset(0, 3)),
+                                            BoxShadow(color: Color(0x280A1833), blurRadius: 8, offset: Offset(0, 3)),
                                           ],
                                         ),
                                         child: const Row(
                                           mainAxisAlignment: MainAxisAlignment.center,
                                           children: [
-                                            Icon(Icons.refresh_rounded, color: AppColors.navyDark, size: 19),
-                                            SizedBox(width: 5),
-                                            Flexible(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Text(
-                                                  'Spin Again',
-                                                  style: TextStyle(
-                                                    color: AppColors.navyDark,
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 13.5,
-                                                  ),
-                                                ),
+                                            Icon(Icons.refresh_rounded, color: Colors.white, size: 22),
+                                            SizedBox(width: 8),
+                                            Text(
+                                              'Spin Again',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 16,
                                               ),
                                             ),
                                           ],
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: BouncyTap(
-                                      onTap: widget.onSecondaryAction,
-                                      child: Container(
-                                        height: 44,
-                                        decoration: BoxDecoration(
-                                          gradient: rightBtnGold
-                                              ? const LinearGradient(
-                                                  begin: Alignment.topCenter,
-                                                  end: Alignment.bottomCenter,
-                                                  colors: [AppColors.goldBright, AppColors.gold],
-                                                )
-                                              : const LinearGradient(
-                                                  begin: Alignment.topCenter,
-                                                  end: Alignment.bottomCenter,
-                                                  colors: [AppColors.navyLight, AppColors.navyDark],
-                                                ),
-                                          borderRadius: BorderRadius.circular(24),
-                                          border: Border.all(
-                                            color: rightBtnGold ? AppColors.goldDark : AppColors.gold,
-                                            width: 1.8,
+                                  ],
+                                )
+                              : Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // Laurel Wreaths + Congratulations!
+                                    const Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        CustomPaint(
+                                          size: Size(24, 34),
+                                          painter: _PopupLaurelPainter(flipRight: false),
+                                        ),
+                                        SizedBox(width: 4),
+                                        Flexible(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              'Congratulations!',
+                                              style: TextStyle(
+                                                fontFamily: 'serif',
+                                                fontSize: 25,
+                                                fontWeight: FontWeight.w900,
+                                                fontStyle: FontStyle.italic,
+                                                color: AppColors.navyDark,
+                                                letterSpacing: 0.2,
+                                              ),
+                                            ),
                                           ),
-                                          boxShadow: const [
-                                            BoxShadow(color: Color(0x280A1833), blurRadius: 8, offset: Offset(0, 3)),
-                                          ],
                                         ),
-                                        child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Icon(
-                                              rightBtnIcon,
-                                              color: rightBtnGold ? AppColors.navyDark : AppColors.goldBright,
-                                              size: 18,
-                                            ),
-                                            const SizedBox(width: 5),
-                                            Flexible(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Text(
-                                                  rightBtnLabel,
-                                                  style: TextStyle(
-                                                    color: rightBtnGold ? AppColors.navyDark : Colors.white,
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 13.5,
+                                        SizedBox(width: 4),
+                                        CustomPaint(
+                                          size: Size(24, 34),
+                                          painter: _PopupLaurelPainter(flipRight: true),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+
+                                    // Swallowtail Navy Ribbon ("You Won")
+                                    const CustomPaint(
+                                      size: Size(156, 30),
+                                      painter: _RibbonBannerPainter(text: 'You Won'),
+                                    ),
+                                    const SizedBox(height: 4),
+
+                                    // Centerpiece Animated Sunburst + Floating Confetti + Hero Prize Art
+                                    SizedBox(
+                                      width: 250,
+                                      height: 146,
+                                      child: AnimatedBuilder(
+                                        animation: _loopCtrl,
+                                        builder: (_, __) {
+                                          final double t = _loopCtrl.value;
+                                          final double bob = sin(t * 2 * pi) * 3.0;
+                                          return Stack(
+                                            alignment: Alignment.center,
+                                            children: [
+                                              Transform.rotate(
+                                                angle: t * 2 * pi,
+                                                child: CustomPaint(
+                                                  size: const Size(138, 138),
+                                                  painter: _SunburstPainter(),
+                                                ),
+                                              ),
+                                              Positioned.fill(
+                                                child: CustomPaint(
+                                                  painter: _FloatingConfettiPainter(phase: t),
+                                                ),
+                                              ),
+                                              Transform.translate(
+                                                offset: Offset(0, bob),
+                                                child: CustomPaint(
+                                                  size: const Size(220, 136),
+                                                  painter: _PopupHeroArtPainter(
+                                                    type: type,
+                                                    iconType: iconType,
+                                                    plaqueText: isMysteryBox
+                                                        ? 'Mystery Box'
+                                                        : (isCoupon ? couponCode : (isFreeSpin ? '+$freeSpinVal' : displayName)),
                                                   ),
                                                 ),
                                               ),
-                                            ),
-                                          ],
-                                        ),
+                                            ],
+                                          );
+                                        },
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
+                                    const SizedBox(height: 6),
+
+                                    // Status Check + Title
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        const Icon(Icons.check_circle_rounded, color: Color(0xFF16A34A), size: 19),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          statusTitle,
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppColors.textDark,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      subtitleText,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: AppColors.textDark,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                        height: 1.35,
+                                      ),
+                                    ),
+
+                                    if (isCoupon) ...[
+                                      const SizedBox(height: 8),
+                                      GestureDetector(
+                                        onTap: () => widget.onCopyCoupon(couponCode),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.navyDark,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(color: AppColors.gold, width: 1.4),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                couponCode,
+                                                style: const TextStyle(
+                                                  color: AppColors.goldBright,
+                                                  fontWeight: FontWeight.w900,
+                                                  fontSize: 15,
+                                                  letterSpacing: 1.1,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              const Icon(Icons.copy_rounded, color: Colors.white, size: 16),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+
+                                    if (isPhysical) ...[
+                                      const SizedBox(height: 10),
+                                      TextField(
+                                        controller: widget.addressCtrl,
+                                        style: const TextStyle(color: AppColors.textDark, fontSize: 13),
+                                        decoration: const InputDecoration(
+                                          labelText: 'Delivery Address & Pincode',
+                                          isDense: true,
+                                          contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                        ),
+                                      ),
+                                    ],
+
+                                    const SizedBox(height: 14),
+
+                                    // Dual Action Pill Buttons: [Spin Again] [Right Action]
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: BouncyTap(
+                                            onTap: widget.onSpinAgain,
+                                            child: Container(
+                                              height: 44,
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius: BorderRadius.circular(24),
+                                                border: Border.all(color: AppColors.navyDark, width: 1.6),
+                                                boxShadow: const [
+                                                  BoxShadow(color: Color(0x16000000), blurRadius: 6, offset: Offset(0, 3)),
+                                                ],
+                                              ),
+                                              child: const Row(
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(Icons.refresh_rounded, color: AppColors.navyDark, size: 19),
+                                                  SizedBox(width: 5),
+                                                  Flexible(
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        'Spin Again',
+                                                        style: TextStyle(
+                                                          color: AppColors.navyDark,
+                                                          fontWeight: FontWeight.w800,
+                                                          fontSize: 13.5,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: BouncyTap(
+                                            onTap: widget.onSecondaryAction,
+                                            child: Container(
+                                              height: 44,
+                                              decoration: BoxDecoration(
+                                                gradient: rightBtnGold
+                                                    ? const LinearGradient(
+                                                        begin: Alignment.topCenter,
+                                                        end: Alignment.bottomCenter,
+                                                        colors: [AppColors.goldBright, AppColors.gold],
+                                                      )
+                                                    : const LinearGradient(
+                                                        begin: Alignment.topCenter,
+                                                        end: Alignment.bottomCenter,
+                                                        colors: [AppColors.navyLight, AppColors.navyDark],
+                                                      ),
+                                                borderRadius: BorderRadius.circular(24),
+                                                border: Border.all(
+                                                  color: rightBtnGold ? AppColors.goldDark : AppColors.gold,
+                                                  width: 1.8,
+                                                ),
+                                                boxShadow: const [
+                                                  BoxShadow(color: Color(0x280A1833), blurRadius: 8, offset: Offset(0, 3)),
+                                                ],
+                                              ),
+                                              child: Row(
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    rightBtnIcon,
+                                                    color: rightBtnGold ? AppColors.navyDark : AppColors.goldBright,
+                                                    size: 18,
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Flexible(
+                                                    child: FittedBox(
+                                                      fit: BoxFit.scaleDown,
+                                                      child: Text(
+                                                        rightBtnLabel,
+                                                        style: TextStyle(
+                                                          color: rightBtnGold ? AppColors.navyDark : Colors.white,
+                                                          fontWeight: FontWeight.w800,
+                                                          fontSize: 13.5,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                         ),
                       ),
                     ],
@@ -4902,13 +4991,11 @@ class _PopupHeroArtPainter extends CustomPainter {
   final String type;
   final String iconType;
   final String plaqueText;
-  final bool openGiftCash;
 
   const _PopupHeroArtPainter({
     required this.type,
     required this.iconType,
     required this.plaqueText,
-    required this.openGiftCash,
   });
 
   @override
@@ -4921,20 +5008,15 @@ class _PopupHeroArtPainter extends CustomPainter {
       return;
     }
 
-    if (type == 'mystery_box' || openGiftCash) {
-      _drawOpenGiftBoxHero(canvas, Offset(cx, cy + 4));
+    if (type == 'mystery_box') {
+      _drawClosedMysteryBoxHero(canvas, Offset(cx, cy - 12));
+      _drawHexPlaque(canvas, Offset(cx, cy + 38), plaqueText);
       return;
     }
 
     if (type == 'cash') {
       _drawBigCoinStackHero(canvas, Offset(cx, cy - 12));
       _drawHexPlaque(canvas, Offset(cx, cy + 36), plaqueText);
-      return;
-    }
-
-    if (type == 'none') {
-      _drawCloverHero(canvas, Offset(cx, cy - 12));
-      _drawHexPlaque(canvas, Offset(cx, cy + 36), 'Better Luck');
       return;
     }
 
@@ -4946,6 +5028,81 @@ class _PopupHeroArtPainter extends CustomPainter {
     _drawPhysicalArt(canvas, iconType);
     canvas.restore();
     _drawHexPlaque(canvas, Offset(cx, cy + 38), plaqueText);
+  }
+
+  void _drawClosedMysteryBoxHero(Canvas canvas, Offset center) {
+    // Golden aura glow under box
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + 34), width: 110, height: 22),
+      Paint()
+        ..color = const Color(0x66F3C043)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
+    );
+    // Box body
+    final bodyRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + 10), width: 68, height: 50),
+      const Radius.circular(6),
+    );
+    canvas.drawRRect(
+      bodyRect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.navyLight, AppColors.navyDark],
+        ).createShader(bodyRect.outerRect),
+    );
+    canvas.drawRRect(
+      bodyRect,
+      Paint()
+        ..color = AppColors.gold
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6,
+    );
+    // Lid
+    final lidRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: Offset(center.dx, center.dy - 14), width: 76, height: 14),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(
+      lidRect,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFF1D3B72), AppColors.navyDark],
+        ).createShader(lidRect.outerRect),
+    );
+    canvas.drawRRect(
+      lidRect,
+      Paint()
+        ..color = AppColors.goldBright
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+    // Vertical gold ribbon on lid & top bow
+    canvas.drawRect(Rect.fromCenter(center: Offset(center.dx, center.dy - 14), width: 12, height: 14), Paint()..color = AppColors.gold);
+    for (final s in [-1.0, 1.0]) {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(center.dx + s * 11, center.dy - 26), width: 20, height: 12),
+        Paint()
+          ..color = AppColors.goldBright
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.2,
+      );
+    }
+    // Big Golden '?' on box front
+    final tp = TextPainter(
+      text: const TextSpan(
+        text: '?',
+        style: TextStyle(
+          color: AppColors.goldBright,
+          fontSize: 34,
+          fontWeight: FontWeight.w900,
+          shadows: [Shadow(color: Color(0x88F3C043), blurRadius: 8)],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(center.dx - tp.width / 2, center.dy + 10 - tp.height / 2));
   }
 
   void _drawBigCoinStackHero(Canvas canvas, Offset center) {
@@ -4998,79 +5155,6 @@ class _PopupHeroArtPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(frontCenter.dx - tp.width / 2, frontCenter.dy - tp.height / 2));
-  }
-
-  void _drawOpenGiftBoxHero(Canvas canvas, Offset center) {
-    // Shadow
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(center.dx, center.dy + 34), width: 112, height: 18),
-      Paint()..color = const Color(0x28000000),
-    );
-    // Open tilted lid at top-left
-    canvas.save();
-    canvas.translate(center.dx - 4, center.dy - 26);
-    canvas.rotate(-0.20);
-    final lidRect = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: 92, height: 22), const Radius.circular(6));
-    canvas.drawRRect(
-      lidRect,
-      Paint()
-        ..shader = const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]).createShader(lidRect.outerRect),
-    );
-    canvas.drawRect(Rect.fromCenter(center: Offset.zero, width: 16, height: 22), Paint()..color = AppColors.gold);
-    // Gold bow
-    for (final s in [-1.0, 1.0]) {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(s * 12, -14), width: 22, height: 13),
-        Paint()
-          ..color = AppColors.goldBright
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.5,
-      );
-    }
-    canvas.restore();
-
-    // Glowing golden ticket popping out
-    canvas.save();
-    canvas.translate(center.dx + 4, center.dy - 2);
-    canvas.rotate(-0.04);
-    final tRect = Rect.fromCenter(center: Offset.zero, width: 102, height: 46);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(tRect, const Radius.circular(8)),
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFFF4B8), Color(0xFFF6C648), Color(0xFFE0A422)],
-        ).createShader(tRect),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(tRect, const Radius.circular(8)),
-      Paint()
-        ..color = AppColors.goldDark
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
-    final tp = TextPainter(
-      text: TextSpan(
-        text: plaqueText,
-        style: const TextStyle(color: AppColors.navyDark, fontWeight: FontWeight.w900, fontSize: 22),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
-    canvas.restore();
-
-    // Box bottom front
-    final boxRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(center.dx, center.dy + 19), width: 92, height: 30),
-      const Radius.circular(6),
-    );
-    canvas.drawRRect(
-      boxRect,
-      Paint()
-        ..shader = const LinearGradient(colors: [AppColors.navyLight, AppColors.navyDark]).createShader(boxRect.outerRect),
-    );
-    canvas.drawRect(Rect.fromCenter(center: Offset(center.dx, center.dy + 19), width: 16, height: 30), Paint()..color = AppColors.gold);
   }
 
   void _drawTicketHero(Canvas canvas, Offset center, bool isFreeSpin) {
@@ -5199,18 +5283,6 @@ class _PopupHeroArtPainter extends CustomPainter {
     }
   }
 
-  void _drawCloverHero(Canvas canvas, Offset center) {
-    final cloverPaint = Paint()
-      ..shader = const LinearGradient(
-        colors: [Color(0xFF38BDF8), Color(0xFF1D4ED8)],
-      ).createShader(Rect.fromCircle(center: center, radius: 24));
-    for (int k = 0; k < 4; k++) {
-      final a = pi / 4 + k * pi / 2;
-      canvas.drawCircle(Offset(center.dx + 10 * cos(a), center.dy + 10 * sin(a)), 10, cloverPaint);
-    }
-    canvas.drawCircle(center, 6, Paint()..color = AppColors.goldBright);
-  }
-
   void _drawHexPlaque(Canvas canvas, Offset center, String text) {
     const double pw = 136;
     const double ph = 30;
@@ -5258,6 +5330,87 @@ class _PopupHeroArtPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PopupHeroArtPainter oldDelegate) =>
       oldDelegate.type != type || oldDelegate.iconType != iconType || oldDelegate.plaqueText != plaqueText;
+}
+
+class _BetterLuckCloudBgPainter extends CustomPainter {
+  const _BetterLuckCloudBgPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cloudPaint = Paint()..color = const Color(0x66EDD2A4);
+    for (final c in [
+      (x: 0.14, y: 0.25, r: 28.0),
+      (x: 0.26, y: 0.22, r: 22.0),
+      (x: 0.04, y: 0.27, r: 20.0),
+      (x: 0.84, y: 0.24, r: 28.0),
+      (x: 0.72, y: 0.22, r: 20.0),
+      (x: 0.96, y: 0.26, r: 22.0),
+    ]) {
+      canvas.drawCircle(Offset(size.width * c.x, size.height * c.y), c.r, cloudPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _SadStarHeroPainter extends CustomPainter {
+  const _SadStarHeroPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2 + 2);
+    final starPath = _buildStarPath(center, 30, 14, -pi / 2);
+
+    canvas.drawShadow(starPath, const Color(0x55B4730A), 6, false);
+    canvas.drawPath(
+      starPath,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFEA8A), AppColors.gold, Color(0xFFD9951C)],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      starPath,
+      Paint()
+        ..color = const Color(0xFF9E6207)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Cute sad eyes & frown
+    final facePaint = Paint()..color = AppColors.navyDark;
+    canvas.drawCircle(Offset(center.dx - 6.5, center.dy - 2), 2.5, facePaint);
+    canvas.drawCircle(Offset(center.dx + 6.5, center.dy - 2), 2.5, facePaint);
+    canvas.drawArc(
+      Rect.fromCenter(center: Offset(center.dx, center.dy + 9), width: 13, height: 9),
+      pi + 0.35,
+      pi - 0.7,
+      false,
+      Paint()
+        ..color = AppColors.navyDark
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Spark rays left & right
+    final rayP = Paint()
+      ..color = AppColors.goldDark
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    for (final s in [-1.0, 1.0]) {
+      canvas.drawLine(Offset(center.dx + s * 36, center.dy - 14), Offset(center.dx + s * 46, center.dy - 18), rayP);
+      canvas.drawLine(Offset(center.dx + s * 39, center.dy), Offset(center.dx + s * 50, center.dy), rayP);
+      canvas.drawLine(Offset(center.dx + s * 36, center.dy + 13), Offset(center.dx + s * 45, center.dy + 17), rayP);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _SunburstPainter extends CustomPainter {
